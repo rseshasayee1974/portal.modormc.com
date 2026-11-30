@@ -16,6 +16,7 @@ use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Rule;
 use App\Services\PlantContextService;
 use App\Services\QualitySampleDirectory;
+use App\Services\QC\SpecimenCastingService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Illuminate\Support\Facades\DB;
@@ -102,11 +103,20 @@ class QCSampleController extends Controller
             'site_name' => 'nullable|string|max:150',
             'source_location' => 'nullable|string|max:150',
             'slump_mm' => 'nullable|numeric|min:0|max:500',
+            'specified_slump_mm' => 'nullable|numeric|min:0|max:500',
+            'fresh_density_kg_m3' => 'nullable|numeric|between:1000,3500',
+            'air_content_pct' => 'nullable|numeric|between:0,20',
+            'air_entrained' => 'sometimes|boolean',
             'concrete_temp_c' => 'nullable|numeric|min:0|max:100',
             'ambient_temp_c' => 'nullable|numeric|min:0|max:100',
             'specimen_size' => 'nullable|string|max:50',
             'specimen_count' => 'nullable|integer|min:1|max:30',
             'curing_tank_id' => 'nullable|string|max:100',
+            'sample_origin' => ['nullable', Rule::in(['plant', 'site', 'in_situ'])],
+            'mix_design_id' => ['nullable', 'integer', Rule::exists('mm_mix_designs', 'id')->where('plant_id', app(PlantContextService::class)->requirePlantId())->whereNull('deleted_at')],
+            'pour_quantity_m3' => 'nullable|numeric|min:0|max:100000',
+            'structure_element' => 'nullable|string|max:150',
+            'cast_by_personnel_id' => ['nullable', 'integer', Rule::exists('mm_personnels', 'id')->whereNull('deleted_at')->where(fn ($q) => $q->where('plant_id', app(PlantContextService::class)->requirePlantId())->orWhereNull('plant_id'))],
             'sample_quantity' => 'nullable|string|max:50',
             'schedule_milestones' => 'sometimes|required|array|min:1|max:100',
             'schedule_milestones.*' => ['required', 'integer', 'distinct', 'between:1,36500'],
@@ -138,12 +148,21 @@ class QCSampleController extends Controller
                     'site_name' => $validated['site_name'] ?? null,
                     'source_location' => $validated['source_location'] ?? null,
                     'slump_mm' => $validated['slump_mm'] ?? null,
+                    'specified_slump_mm' => $validated['specified_slump_mm'] ?? null,
+                    'fresh_density_kg_m3' => $validated['fresh_density_kg_m3'] ?? null,
+                    'air_content_pct' => $validated['air_content_pct'] ?? null,
+                    'air_entrained' => (bool) ($validated['air_entrained'] ?? false),
                     'concrete_temp_c' => $validated['concrete_temp_c'] ?? null,
                     'ambient_temp_c' => $validated['ambient_temp_c'] ?? null,
                     'specimen_size' => $validated['specimen_size'] ?? '150x150x150 mm',
                     'specimen_count' => $validated['specimen_count'] ?? 6,
                     'curing_tank_id' => $validated['curing_tank_id'] ?? null,
                     'sample_quantity' => $validated['sample_quantity'] ?? null,
+                    'sample_origin' => $validated['sample_origin'] ?? null,
+                    'mix_design_id' => $validated['mix_design_id'] ?? null,
+                    'pour_quantity_m3' => $validated['pour_quantity_m3'] ?? $this->dispatchQuantity($validated['dispatch_id'] ?? null, $plantId),
+                    'structure_element' => $validated['structure_element'] ?? null,
+                    'cast_by_personnel_id' => $validated['cast_by_personnel_id'] ?? null,
                     'sampled_by' => auth()->id() ?: 1,
                     'tested_by' => $validated['tested_by'] ?? null,
                     'status' => 'pending_test',
@@ -322,6 +341,8 @@ class QCSampleController extends Controller
                     }
                 }
 
+                // Hardened testing: register the cast cubes (sets, specimen codes, custody "cast" event).
+                app(SpecimenCastingService::class)->castSample($sample);
             }
             if ($input['execute_after_create'] ?? false) {
                 $test = $sample->tests()->orderBy('age_days')->first();
@@ -355,11 +376,20 @@ class QCSampleController extends Controller
             'site_name' => 'nullable|string|max:150',
             'source_location' => 'nullable|string|max:150',
             'slump_mm' => 'nullable|numeric|min:0|max:500',
+            'specified_slump_mm' => 'nullable|numeric|min:0|max:500',
+            'fresh_density_kg_m3' => 'nullable|numeric|between:1000,3500',
+            'air_content_pct' => 'nullable|numeric|between:0,20',
+            'air_entrained' => 'sometimes|boolean',
             'concrete_temp_c' => 'nullable|numeric|min:0|max:100',
             'ambient_temp_c' => 'nullable|numeric|min:0|max:100',
             'specimen_size' => 'nullable|string|max:50',
             'specimen_count' => 'nullable|integer|min:1|max:30',
             'curing_tank_id' => 'nullable|string|max:100',
+            'sample_origin' => ['nullable', Rule::in(['plant', 'site', 'in_situ'])],
+            'mix_design_id' => ['nullable', 'integer', Rule::exists('mm_mix_designs', 'id')->where('plant_id', app(PlantContextService::class)->requirePlantId())->whereNull('deleted_at')],
+            'pour_quantity_m3' => 'nullable|numeric|min:0|max:100000',
+            'structure_element' => 'nullable|string|max:150',
+            'cast_by_personnel_id' => ['nullable', 'integer', Rule::exists('mm_personnels', 'id')->whereNull('deleted_at')->where(fn ($q) => $q->where('plant_id', app(PlantContextService::class)->requirePlantId())->orWhereNull('plant_id'))],
             'sample_quantity' => 'nullable|string|max:50',
             'status' => 'nullable|string',
             'remarks' => 'nullable|string',
@@ -367,6 +397,7 @@ class QCSampleController extends Controller
 
         $plantId = app(PlantContextService::class)->plantId();
         abort_if($plantId && (int) $sample->plant_id !== (int) $plantId, 404);
+        $previousGradeId = $sample->concrete_grade_id;
         DB::transaction(function () use ($validated, $sample) {
             if (isset($validated['schedule_milestones'])) {
                 $requested = collect($validated['schedule_milestones'])->map(fn ($age) => (int) $age)->sort()->values()->all();
@@ -392,6 +423,12 @@ class QCSampleController extends Controller
             }
 
         });
+
+        // Hardened testing: grade or casting date changes move results between conformity groups.
+        $conformity = app(\App\Services\QC\ConformityEvaluationService::class);
+        foreach (array_unique(array_filter([$previousGradeId, $sample->fresh()?->concrete_grade_id])) as $gradeId) {
+            $conformity->rebuild((int) $sample->plant_id, (int) $gradeId);
+        }
 
         return redirect()->route('quality.samples.index')->with('success', 'Concrete Sample details updated.');
     }
@@ -498,7 +535,10 @@ class QCSampleController extends Controller
             ]);
 
         $concreteGrades = ConcreteGrade::where('status', true)->get(['id', 'name']);
-        return compact('supportedTestAges', 'salesOrders', 'personnels', 'additionalSamples', 'concreteGrades', 'testTypes', 'directory', 'filters');
+        // Hardened testing: fresh concrete limits for the live checks on the sample form.
+        $freshLimits = config('qc_hardened.fresh_concrete');
+
+        return compact('supportedTestAges', 'salesOrders', 'personnels', 'additionalSamples', 'concreteGrades', 'testTypes', 'directory', 'filters', 'freshLimits');
     }
 
     private function resolveSources(array $input, int $plantId, ?QcSample $sample = null): array
@@ -564,9 +604,24 @@ class QCSampleController extends Controller
                 'concrete_grade_id' => $dispatch?->mixDesign?->concrete_grade_id ?: $order->mixDesign?->concrete_grade_id,
                 'material_id' => null, 'truck_no' => $dispatch?->truck?->registration,
                 'site_name' => $dispatch?->unloadSite?->name ?: $order->site?->name,
+                'mix_design_id' => $dispatch?->mixdesign_id ?: $order->mixDesign?->id,
             ];
         }
         return $sources;
+    }
+
+    /**
+     * Concrete volume carried by a dispatch (delivered quantity, else batch size).
+     */
+    private function dispatchQuantity(?int $dispatchId, int $plantId): ?float
+    {
+        if (!$dispatchId) {
+            return null;
+        }
+        $dispatch = Dispatch::where('plant_id', $plantId)->with('batch:id,batch_size')->find($dispatchId);
+        $quantity = $dispatch ? (float) $dispatch->delivered_qty : 0.0;
+
+        return $quantity > 0 ? round($quantity, 2) : null;
     }
 
     public function destroy(QcSample $sample)

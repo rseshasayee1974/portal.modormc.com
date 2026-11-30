@@ -28,6 +28,7 @@ package.json
 /vendor
 /tests
 tests/
+!/resources/js/Pages/Quality/Tests/
 !/tests/
 /tests/*
 !/tests/Unit/

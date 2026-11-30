@@ -175,5 +175,6 @@ class MenuSeeder extends Seeder
         \App\Services\InstallNoteModule::run();
         \App\Services\InstallCrmModule::run();
         \App\Services\InstallNotificationMenus::run();
+        \App\Services\QC\InstallHardenedQcAccess::installMenus();
     }
 }

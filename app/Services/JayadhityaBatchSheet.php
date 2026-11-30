@@ -92,11 +92,9 @@ class JayadhityaBatchSheet
         uksort($runs, 'strnatcmp');
         $inferredRuns = count($runs) === 1 && isset($runs['Stored totals']);
         $runSizes = [];
-        if ($inferredRuns) {
-            // Match the reconciliation editor's legacy-total split, including its 1.25 m3 fallback.
+        $capacity = (float) $batch->plant?->mixer_capacity;
+        if ($inferredRuns && $capacity > 0) {
             $quantity = (float) $batch->batch_size;
-            $capacity = (float) ($batch->plant?->mixer_capacity ?: 1.25);
-            $capacity = $capacity > 0 ? $capacity : 1.25;
             $count = max(1, (int) ceil($quantity / $capacity));
             $runs = [];
             for ($index = 0; $index < $count; $index++) {
@@ -192,22 +190,16 @@ class JayadhityaBatchSheet
         if ($display !== null) {
             return self::editorLayout($batch, $data, $display);
         }
-        $numberedRuns = ! $data['inferred_runs'] && $data['runs'] && ! array_key_exists('Stored totals', $data['runs']);
-        $runCount = $numberedRuns ? count($data['runs']) : 0;
         // Material columns and run rows follow stored consumption, without fixed slot limits.
         $data['runs'] = array_values($data['runs']);
         $quantity = (float) $batch->batch_size;
-        // With numbered runs, show the average mixer-run size separately from load volume.
-        $data['run_size'] = $data['run_sizes'][0] ?? ($runCount > 0 ? $quantity / $runCount : $quantity);
+        $capacity = (float) $batch->plant?->mixer_capacity;
+        $data['run_size'] = $capacity > 0 ? $capacity : null;
         $data['moisture_calculation'] = self::moistureCalculation($data, (float) $data['run_size']);
         $data['recipe_rows'] = [
             $data['recipe'] ?: null,
-            $runCount > 0 ? array_map(function ($target, $column) use ($runCount) {
-                $precision = in_array($column, ['ADMIX 1', 'ADMIX 2', 'Adm 3', 'Adm 4', 'Sil'], true) ? 2 : 0;
-                return round($target / $runCount, $precision);
-            }, $data['targets'], array_keys($data['targets'])) : ($quantity > 0 ? array_map(fn ($target) => $target / $quantity, $data['targets']) : null),
+            $quantity > 0 && $capacity > 0 ? array_map(fn ($target) => $target * $data['run_size'] / $quantity, $data['targets']) : null,
         ];
-        if ($runCount > 0) $data['recipe_rows'][1] = array_combine(array_keys($data['targets']), $data['recipe_rows'][1]);
         return $data;
     }
 
@@ -278,7 +270,7 @@ class JayadhityaBatchSheet
         $data['total_target'] = $data['editor_target_mass'] ?? array_sum($data['targets']);
         $data['total_actual'] = $data['editor_actual_mass'] ?? array_sum(array_map('floatval', $data['actuals']));
         $data['difference'] = $data['total_target'] ? ($data['total_actual'] - $data['total_target']) / $data['total_target'] * 100 : 0;
-        $data['run_size'] = $display['runSize'];
+        $data['run_size'] = $batch->plant?->mixer_capacity;
         return $data;
     }
 

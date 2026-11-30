@@ -34,12 +34,24 @@ class CubeReportDataService
                 // A multi-age test may still be pending while an individual set
                 // is completed. Legacy measurements use the test's status.
                 $status = strtolower((string) ($set->status ?? $test->overall_status));
+                // Hardened testing: damaged / discarded cubes are reported separately and never averaged.
+                $excluded = $set->specimens->filter(fn ($specimen) => !empty($specimen->excluded_from_result))->values();
+                $valid = $set->specimens->reject(fn ($specimen) => !empty($specimen->excluded_from_result))->values();
                 if (!in_array($status, ['pass', 'fail', 'completed', 'retest'], true)
-                    || $set->specimens->isEmpty()
-                    || $set->specimens->contains(fn ($specimen) => $specimen->strength_mpa === null || $specimen->weight_kg <= 0 || $specimen->load_kn <= 0)) {
+                    || $valid->isEmpty()
+                    || $valid->contains(fn ($specimen) => $specimen->strength_mpa === null || $specimen->weight_kg <= 0 || $specimen->load_kn <= 0)) {
                     continue;
                 }
                 $group = clone $set;
+                if ($excluded->isNotEmpty() && $group instanceof \Illuminate\Database\Eloquent\Model) {
+                    $group->setRelation('specimens', $valid);
+                } elseif ($excluded->isNotEmpty()) {
+                    $group->specimens = $valid;
+                }
+                $group->excluded_specimens = $excluded;
+                $group->ctm_calibration_ref = $set->ctm_calibration_ref ?? null;
+                $group->ctm_name = $set instanceof \App\Models\QC\QcTestSet ? $set->ctmEquipment?->name : null;
+                $group->conformity_status = $set->conformity_status ?? null;
                 $group->source_test_no = $test->test_no;
                 $group->dimensions = app(ConcreteCubeCalculator::class)->dimensions($test);
                 $group->average_strength = round($group->specimens->avg('strength_mpa'), 2);
@@ -48,8 +60,9 @@ class CubeReportDataService
                         ->diffInDays(\Carbon\Carbon::parse($group->testing_date)->startOfDay());
                 }
                 $gradeName = $test->sample?->concreteGrade?->name;
-                $gradeStrength = preg_match('/\bM\s*(\d+(?:\.\d+)?)\b/i', (string) $gradeName, $match)
-                    ? (float) $match[1] : null;
+                $gradeStrength = $test->sample?->concreteGrade?->characteristic_strength_mpa !== null
+                    ? (float) $test->sample->concreteGrade->characteristic_strength_mpa
+                    : (preg_match('/\bM\s*(\d+(?:\.\d+)?)\b/i', (string) $gradeName, $match) ? (float) $match[1] : null);
                 $group->grade_strength_mpa = $gradeStrength > 0 ? $gradeStrength : null;
                 $group->grade_strength_percentage = $group->grade_strength_mpa !== null
                     ? round($group->average_strength / $group->grade_strength_mpa * 100, 2) : null;
@@ -70,6 +83,9 @@ class CubeReportDataService
                     'fail' => 'Below the configured acceptance strength.',
                     default => $set->remarks ?? '',
                 };
+                if ($excluded->isNotEmpty()) {
+                    $group->report_remarks = trim($group->report_remarks.' '.$excluded->count().' cube(s) excluded (damaged / discarded).');
+                }
                 $groups->push($group);
             }
         }

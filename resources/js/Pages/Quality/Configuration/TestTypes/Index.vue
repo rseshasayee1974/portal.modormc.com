@@ -10,6 +10,7 @@ import Toast from 'primevue/toast';
 import { useToast } from 'primevue/usetoast';
 import ToggleSwitch from 'primevue/toggleswitch';
 import TestTypeForm from './TestTypeForm.vue';
+import { usePermissions } from '@/Composables/usePermissions';
 
 const props = defineProps<{
     products: any;
@@ -105,6 +106,17 @@ const resetFilters = () => {
     }
 };
 
+// Hardened concrete testing: install the additional hardened test types for this plant.
+const { can } = usePermissions();
+const installingHardened = ref(false);
+const installHardened = () => {
+    installingHardened.value = true;
+    router.post(route('quality.config.test-types.install-hardened'), {}, {
+        preserveScroll: true,
+        onFinish: () => { installingHardened.value = false; },
+    });
+};
+
 const toggleStatus = (type: any) => {
     router.post(route('quality.config.test-types.toggle', type.id), {}, {
         preserveScroll: true,
@@ -134,6 +146,20 @@ const toggleStatus = (type: any) => {
                     :isEditing="false"
                     @saved="handleFormSaved"
                 />
+            </div>
+
+            <!-- Hardened concrete testing: one-click setup of the additional hardened tests -->
+            <div v-if="can('QC_CONFIG.CREATE')"
+                class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-100 dark:border-indigo-900/50 bg-indigo-50/50 dark:bg-indigo-950/20 px-4 py-3">
+                <p class="text-xs text-gray-700 dark:text-gray-300">
+                    <span class="font-bold">Hardened concrete tests:</span>
+                    flexural, split tensile, core, rebound hammer, UPV, water permeability and RCPT — with formulas, IS 456 / IS 516 checks and quality grades.
+                    Existing test types with the same code are kept.
+                </p>
+                <button type="button" @click="installHardened" :disabled="installingHardened"
+                    class="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 cursor-pointer whitespace-nowrap">
+                    <i class="pi pi-download text-[10px] mr-1"></i>Add hardened test types
+                </button>
             </div>
 
             <!-- Sleek Enterprise Data Table with Integrated Heading, Expander & Search -->

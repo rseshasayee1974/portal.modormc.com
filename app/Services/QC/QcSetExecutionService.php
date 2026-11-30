@@ -2,6 +2,7 @@
 
 namespace App\Services\QC;
 
+use App\Models\QC\QcLabEquipment;
 use App\Models\QC\QcTest;
 use App\Models\QC\QcTestSet;
 use App\Models\QC\QcTestSpecimen;
@@ -70,6 +71,23 @@ class QcSetExecutionService
                 $testSet->testing_date = $testing;
                 $testSet->age_days = (int) $casting->diffInDays($testing);
 
+                // Hardened testing: when a CTM is chosen it must hold a valid calibration on the testing date.
+                if (!empty($sData['ctm_equipment_id'])) {
+                    $equipment = QcLabEquipment::find($sData['ctm_equipment_id']);
+                    if (!$equipment) {
+                        throw ValidationException::withMessages(['sets' => 'Select a valid compression testing machine.']);
+                    }
+                    $calibration = app(EquipmentCalibrationGuard::class)->assertUsable(
+                        $equipment,
+                        $testing,
+                        QcLabEquipment::TYPE_CTM,
+                        (int) ($test->plant_id ?: $test->sample?->plant_id),
+                        'sets'
+                    );
+                    $testSet->ctm_equipment_id = $equipment->id;
+                    $testSet->ctm_calibration_ref = $calibration->reference();
+                }
+
                 // Process specimens in this set
                 $specimensData = $sData['specimens'] ?? [];
 
@@ -82,6 +100,9 @@ class QcSetExecutionService
 
                     $values = $calculator->observation(array_replace([
                         'weight_kg' => $specimen->weight_kg, 'load_kn' => $specimen->load_kn,
+                        'measured_length_mm' => $specimen->measured_length_mm,
+                        'measured_width_mm' => $specimen->measured_width_mm,
+                        'measured_height_mm' => $specimen->measured_height_mm,
                     ], $specData), $dimensions);
                     $specimen->fill($values);
                     $specimen->identification_mark = $specData['identification_mark'] ?? $specimen->identification_mark;
@@ -89,13 +110,24 @@ class QcSetExecutionService
                     $specimen->calculation_error = null;
                     $specimen->status = $values['weight_kg'] > 0 && $values['load_kn'] > 0 ? 'completed' : 'pending';
                     $specimen->save();
+                    if ($specimen->status === 'completed') {
+                        app(SpecimenLifecycleService::class)->markTested($specimen, $testing, $testSet->ctmEquipment?->name);
+                    }
                 }
 
-                $stored = $testSet->specimens()->get();
-                $complete = $stored->count() >= 1 && $stored->every(fn ($specimen) => $specimen->weight_kg > 0 && $specimen->load_kn > 0 && $specimen->strength_mpa !== null);
+                $all = $testSet->specimens()->get();
+                // Hardened testing: damaged / discarded specimens never count towards the set result.
+                $stored = $all->reject(fn ($specimen) => (bool) $specimen->excluded_from_result)->values();
+                $minValid = min((int) config('qc_hardened.conformity.min_valid_specimens', 2), $all->count());
+                $tooFew = $stored->count() < $all->count() && $stored->count() < max(1, $minValid);
+                $complete = !$tooFew && $stored->count() >= 1 && $stored->every(fn ($specimen) => $specimen->weight_kg > 0 && $specimen->load_kn > 0 && $specimen->strength_mpa !== null);
                 $testSet->average_strength = $complete ? round($stored->avg('strength_mpa'), 2) : null;
                 $testSet->status = 'pending';
                 $testSet->error_reason = null;
+                if ($tooFew) {
+                    $testSet->status = 'incomplete';
+                    $testSet->error_reason = "Only {$stored->count()} valid specimen(s) remain after damaged or discarded cubes; at least {$minValid} are required.";
+                }
                 if ($complete) {
                     $minimum = $testSet->min_strength ?? $testSet->target_strength;
                     $testSet->status = $minimum === null ? 'completed' : ($testSet->average_strength >= $minimum ? 'pass' : 'fail');
@@ -107,11 +139,15 @@ class QcSetExecutionService
                 }
 
                 $testSet->save();
+                // Hardened testing: refresh IS 456 conformity / statistics once the result is committed.
+                app(ConformityEvaluationService::class)->queueForSet($testSet);
+                app(NonConformanceService::class)->queueForSet($testSet);
             }
 
             $statuses = $test->sets()->pluck('status');
-            $test->overall_status = $statuses->contains(fn ($status) => !in_array($status, ['pass', 'fail', 'completed', 'retest'], true)) ? 'pending'
-                : ($statuses->contains('retest') ? 'retest' : ($statuses->contains('fail') ? 'fail' : 'pass'));
+            // An "incomplete" set (too few valid specimens) needs retesting, e.g. by core or NDT.
+            $test->overall_status = $statuses->contains(fn ($status) => !in_array($status, ['pass', 'fail', 'completed', 'retest', 'incomplete'], true)) ? 'pending'
+                : ($statuses->contains(fn ($status) => in_array($status, ['retest', 'incomplete'], true)) ? 'retest' : ($statuses->contains('fail') ? 'fail' : 'pass'));
             $test->evaluated_at = $test->overall_status === 'pending' ? null : now();
             $test->test_date = $test->sets()->whereIn('status', ['pass', 'fail', 'completed', 'retest'])->max('testing_date');
             $test->save();

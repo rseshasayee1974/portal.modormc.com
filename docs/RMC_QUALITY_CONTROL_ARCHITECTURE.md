@@ -401,3 +401,61 @@ When a test is executed and passed, the system renders an official **Quality Tes
 - **Trial & Specimen Breakdown**: Detailed individual specimen readings (Failure Loads, Individual Strengths, Density, Fineness Modulus, Sieve Passing Curves).
 - **Compliance Comparison Table**: Actual Test Average vs. BIS Specification Limit with High-Contrast Status Badges (**PASS / FAIL**).
 - **QA Sign-Off**: Digital approval timestamp, QA Incharge name, and review remarks.
+
+---
+
+## 9. Hardened Concrete Testing Process (added 2026-11-30)
+
+The hardened concrete testing process extends — and does not replace — the sample → test →
+set → specimen model above. The full design, ER diagram and phase notes are in
+[`docs/hardened-concrete-testing-plan.md`](hardened-concrete-testing-plan.md); permissions
+and scheduled commands are in [`docs/quality-control-permissions.md`](quality-control-permissions.md).
+All limits (IS 456 Table 11 margins, sampling bands, curing range, age windows, core,
+flexural, UPV, rebound and RCPT bands) live in `config/qc_hardened.php` and are copied
+into each evaluation's snapshot.
+
+### 9.1 Lifecycle
+
+```mermaid
+flowchart LR
+    S[Sample logged<br/>IS 456 cl 15.2.2 check] --> C[Cubes cast<br/>code + QR label]
+    C --> D[Demoulded] --> T[Curing tank<br/>temperature log]
+    T -->|site cubes| X[In transit] --> R[Received at lab] --> T
+    T --> Q[Due board] --> M[CTM test<br/>calibration check]
+    M --> E[Set result<br/>excluded cubes skipped]
+    E --> G[IS 456 Table 11<br/>groups of 4, rolling SD]
+    E -->|fail / retest| N[NCR]
+    G -->|group fails| N
+    N --> I[In-situ investigation<br/>core / rebound / UPV] --> Z[Decision & closure]
+```
+
+### 9.2 New tables
+
+| Table | Purpose |
+| --- | --- |
+| `mm_qc_lab_equipments`, `mm_qc_equipment_calibrations` | CTM, curing tanks, NDT instruments and their calibrations (certificates on the private disk). |
+| `mm_qc_curing_logs` | Curing tank water temperature readings; out-of-range readings raise dashboard alerts. |
+| `mm_qc_specimen_events` | Append-only custody trail per cube: cast, demoulded, to_curing, dispatched, received, tested, damaged, discarded. |
+| `mm_qc_grade_statistics` | Daily snapshot of mean / SD per plant, grade and age (assumed SD until 30 results). |
+| `mm_qc_conformity_groups`, `mm_qc_conformity_group_items` | IS 456 Table 11 groups of consecutive 28-day results with a criteria snapshot. |
+| `mm_qc_non_conformances` | NCR / CAPA register; investigation samples link back through `mm_qc_samples.non_conformance_id`. |
+
+New nullable columns: fck and assumed SD on `mm_concrete_grades`; origin, mix design,
+quantity represented, structure element and cast-by on `mm_qc_samples`; `test_family` on
+`mm_qc_test_types`; testing machine, calibration reference and conformity status on
+`mm_qc_test_sets`; code, lifecycle state, curing tank, receipt, measured size, tester and
+exclusion on `mm_qc_test_specimens`.
+
+### 9.3 Behaviour changes to existing flows
+
+- Cube sets and specimens are created when a sample (or an extra test age) is logged, not
+  first when the result form opens; registered cubes are never deleted by result entry.
+- Both result-save paths skip damaged / discarded cubes; with fewer than 2 valid cubes the set
+  becomes `incomplete` and the test `retest`. A crushed cube can no longer be discarded.
+- A chosen testing machine must hold a passing calibration on the testing date.
+- `ConcreteCubeCalculator::supports()` follows `test_family` when set, so core, flexural, UPV
+  and the other hardened families use the generic formula form.
+- The cube certificate averages valid cubes only and lists excluded cubes, cube codes, the
+  testing machine calibration and IS 456 conformity status.
+- `TitleCaseInputs` no longer title-cases `capacity_unit`, `sample_origin`, `root_cause`,
+  `corrective_action` and `preventive_action`.

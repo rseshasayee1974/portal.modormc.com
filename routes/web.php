@@ -89,6 +89,14 @@ use App\Http\Controllers\PurchaseOrderInwardController;
 use App\Http\Controllers\QC\QCDashboardController;
 use App\Http\Controllers\QC\QCMaterialTestMappingController;
 use App\Http\Controllers\QC\QcProductGradeConfigController;
+use App\Http\Controllers\QC\QCLabEquipmentController;
+use App\Http\Controllers\QC\QCHardenedSampleController;
+use App\Http\Controllers\QC\QCCuringController;
+use App\Http\Controllers\QC\QCHardenedDueController;
+use App\Http\Controllers\QC\QCConformityController;
+use App\Http\Controllers\QC\QCNonConformanceController;
+use App\Http\Controllers\QC\QCHardenedSetupController;
+use App\Http\Controllers\QC\QCHardenedReportController;
 use App\Http\Controllers\QC\QCReportController;
 use App\Http\Controllers\QC\QCSampleController;
 use App\Http\Controllers\QC\QCTestExecutionController;
@@ -507,6 +515,7 @@ Route::middleware([
         Route::prefix('configuration')->group(function () {
             Route::resource('units', QCUnitController::class)->except('show')->names('quality.config.units');
             Route::post('units/{unit}/toggle', [QCUnitController::class, 'toggleActive'])->name('quality.config.units.toggle');
+            Route::post('test-types/install-hardened', [QCHardenedSetupController::class, 'installTestTypes'])->name('quality.config.test-types.install-hardened');
             Route::resource('test-types', QCTestTypeController::class)->except('show')->names('quality.config.test-types');
             Route::post('test-types/{test_type}/toggle', [QCTestTypeController::class, 'toggleActive'])->name('quality.config.test-types.toggle');
 
@@ -517,7 +526,43 @@ Route::middleware([
 
             Route::resource('test-schedules', QCTestScheduleController::class)->except('show')->parameters(['test-schedules' => 'schedule'])->names('quality.config.test-schedules');
             Route::resource('product-grade-configs', QcProductGradeConfigController::class)->only(['index', 'store', 'update', 'destroy'])->parameters(['product-grade-configs' => 'config'])->names('quality.config.product-grade-configs');
+
+            // Hardened concrete testing: lab equipment and calibration
+            Route::post('lab-equipment/{equipment}/toggle', [QCLabEquipmentController::class, 'toggleActive'])->name('quality.config.lab-equipment.toggle');
+            Route::post('lab-equipment/{equipment}/calibrations', [QCLabEquipmentController::class, 'storeCalibration'])->name('quality.config.lab-equipment.calibrations.store');
+            Route::delete('lab-equipment/calibrations/{calibration}', [QCLabEquipmentController::class, 'destroyCalibration'])->name('quality.config.lab-equipment.calibrations.destroy');
+            Route::get('lab-equipment/calibrations/{calibration}/certificate', [QCLabEquipmentController::class, 'certificate'])->name('quality.config.lab-equipment.calibrations.certificate');
+            Route::resource('lab-equipment', QCLabEquipmentController::class)->only(['index', 'store', 'update', 'destroy'])->parameters(['lab-equipment' => 'equipment'])->names('quality.config.lab-equipment');
         });
+
+        // Hardened concrete testing: sampling and casting
+        Route::get('hardened/sampling-requirement', [QCHardenedSampleController::class, 'requirement'])->name('quality.hardened.sampling-requirement');
+        Route::get('hardened/samples/{sample}/labels', [QCHardenedSampleController::class, 'labels'])->name('quality.hardened.samples.labels');
+
+        // Hardened concrete testing: reports and Excel exports
+        Route::get('reports/hardened', [QCHardenedReportController::class, 'index'])->name('quality.reports.hardened');
+        Route::get('reports/hardened/export', [QCHardenedReportController::class, 'export'])->name('quality.reports.hardened.export');
+
+        // Hardened concrete testing: non-conformance reports (NCR / CAPA)
+        Route::get('hardened/ncr', [QCNonConformanceController::class, 'index'])->name('quality.hardened.ncr.index');
+        Route::post('hardened/ncr', [QCNonConformanceController::class, 'store'])->name('quality.hardened.ncr.store');
+        Route::get('hardened/ncr/{ncr}', [QCNonConformanceController::class, 'show'])->name('quality.hardened.ncr.show');
+        Route::put('hardened/ncr/{ncr}', [QCNonConformanceController::class, 'update'])->name('quality.hardened.ncr.update');
+        Route::post('hardened/ncr/{ncr}/investigation-sample', [QCNonConformanceController::class, 'investigationSample'])->name('quality.hardened.ncr.investigation-sample');
+        Route::post('hardened/ncr/{ncr}/close', [QCNonConformanceController::class, 'close'])->name('quality.hardened.ncr.close');
+
+        // Hardened concrete testing: IS 456 conformity and statistics
+        Route::get('hardened/conformity', [QCConformityController::class, 'index'])->name('quality.hardened.conformity');
+
+        // Hardened concrete testing: testing due board
+        Route::get('hardened/due', [QCHardenedDueController::class, 'index'])->name('quality.hardened.due');
+
+        // Hardened concrete testing: demoulding, curing and custody
+        Route::get('hardened/curing', [QCCuringController::class, 'board'])->name('quality.hardened.curing.board');
+        Route::post('hardened/specimens/transition', [QCCuringController::class, 'transition'])->name('quality.hardened.specimens.transition');
+        Route::get('hardened/curing-logs', [QCCuringController::class, 'logs'])->name('quality.hardened.curing-logs.index');
+        Route::post('hardened/curing-logs', [QCCuringController::class, 'storeLog'])->name('quality.hardened.curing-logs.store');
+        Route::delete('hardened/curing-logs/{log}', [QCCuringController::class, 'destroyLog'])->name('quality.hardened.curing-logs.destroy');
 
         // Operations
         Route::get('sample-sources', [QCSampleController::class, 'sources'])->name('quality.samples.sources');

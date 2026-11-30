@@ -1207,6 +1207,7 @@ class BatchController extends Controller
         $responseData = [
             'id' => $batchRow->id,
             'encrypted_id' => encrypt($batchRow->id),
+            'plant' => ['id' => $batchRow->plant_id, 'mixer_capacity' => $activePlant?->mixer_capacity],
             'mixer_capacity' => $activePlant?->mixer_capacity ? (float) $activePlant->mixer_capacity : null,
             'calculation_profile' => PlantCalculations::profile($activePlant),
             'modomines_moisture' => PlantCalculations::moistureFormula($activePlant) === \App\Services\BatchMoisture\Modomines::class,
@@ -1316,7 +1317,7 @@ class BatchController extends Controller
             ],
         ];
 
-        return response()->json($responseData);
+        return response()->json($responseData)->header('Cache-Control', 'private, no-store');
     }
 
     public function updatePatron(Request $request, Batch $batch)
@@ -2108,6 +2109,8 @@ class BatchController extends Controller
         $productTitles = !empty($incomingProductIds) 
             ? Product::query()->whereIn('id', $incomingProductIds)->pluck('title', 'id') 
             : collect();
+        $capacity = (float) $batch->plant?->mixer_capacity;
+        $volume = (float) $batch->batch_size;
 
         foreach ($materials as $item) {
             if (empty($item['product_id'])) continue;
@@ -2118,9 +2121,12 @@ class BatchController extends Controller
                 $target = (float) ($item['target_qty'] ?? 0);
                 $count = count($item['runs']);
                 $allocated = 0;
+                $coversLoad = $capacity > 0 && $volume > 0 && round($count * $capacity - $volume, 6) >= 0;
                 foreach (array_values($item['runs']) as $index => $actual) {
-                    $runTarget = $index === $count - 1 ? round($target - $allocated, 3) : round($target / $count, 3);
-                    $allocated += $runTarget;
+                    $fraction = $coversLoad ? min(1, ($index + 1) * $capacity / $volume) : ($index + 1) / $count;
+                    $cumulativeTarget = round($target * $fraction, 3);
+                    $runTarget = round($cumulativeTarget - $allocated, 3);
+                    $allocated = $cumulativeTarget;
                     $batch->materials()->create([
                         'plant_id' => $plantId, 'product_id' => $item['product_id'],
                         'material_name' => preg_replace('/\s*-\s*Run\s*\d+\s*$/i', '', $materialName).' - Run '.($index + 1),

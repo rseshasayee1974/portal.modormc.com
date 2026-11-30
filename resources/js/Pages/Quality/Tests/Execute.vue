@@ -25,6 +25,9 @@ const props = defineProps<{
     rules: any[];
     isConcreteCubeTest?: boolean;
     cubeDimensions?: { length_mm: number; width_mm: number; height_mm: number; area_mm2: number; volume_m3: number };
+    // Hardened testing
+    ctmOptions?: { id: number; label: string; status: string; valid_until: string | null }[];
+    ageWindowHours?: number | null;
 }>();
 
 const toast = useToast();
@@ -86,14 +89,22 @@ const defaultConcreteSpecimens = [
 
 const initConcreteSpecimens = () => {
     const stored = (props.test.sets || []).flatMap((set: any) => set.specimens || []);
-    if (stored.some((specimen: any) => specimen.load_kn != null)) {
-        return stored.map((specimen: any) => ({
-            ident_mark: specimen.identification_mark,
+    const tested = stored.some((specimen: any) => specimen.load_kn != null);
+    if (tested || stored.some((specimen: any) => specimen.specimen_code)) {
+        return stored.map((specimen: any, idx: number) => ({
+            ident_mark: tested || !/^\d+$/.test(String(specimen.identification_mark ?? '')) ? specimen.identification_mark : `Specimen #${idx + 1}`,
             weight_kg: specimen.weight_kg == null ? null : Number(specimen.weight_kg),
             load_kn: specimen.load_kn == null ? null : Number(specimen.load_kn),
             strength_mpa: specimen.strength_mpa == null ? null : Number(specimen.strength_mpa),
             density: specimen.density_kg_m3 == null ? null : Number(specimen.density_kg_m3),
-            failure_type: specimen.failure_type || 'Normal',
+            failure_type: specimen.failure_type || (tested ? 'Normal' : 'Normal non-explosive'),
+            // Hardened testing: identity, custody exclusions and measured size
+            specimen_code: specimen.specimen_code || null,
+            excluded: Boolean(specimen.excluded_from_result),
+            exclusion_reason: specimen.exclusion_reason || null,
+            measured_length_mm: specimen.measured_length_mm == null ? null : Number(specimen.measured_length_mm),
+            measured_width_mm: specimen.measured_width_mm == null ? null : Number(specimen.measured_width_mm),
+            measured_height_mm: specimen.measured_height_mm == null ? null : Number(specimen.measured_height_mm),
         }));
     }
     const measurements = props.test.measurements || [];
@@ -131,6 +142,30 @@ const roundCubeValue = (value: any): number | null => value === null || value ==
 const concreteSpecimens = ref(initConcreteSpecimens().map((spec: any) => ({ ...spec, weight_kg: roundCubeValue(spec.weight_kg), load_kn: roundCubeValue(spec.load_kn) })));
 
 
+// Hardened testing: compression testing machine used (must hold a valid calibration).
+const usableCtms = computed(() => (props.ctmOptions || []).filter(c => ['valid', 'expiring'].includes(c.status)));
+const ctmEquipmentId = ref<number | null>(
+    (props.test.sets || []).find((set: any) => set.ctm_equipment_id)?.ctm_equipment_id
+    ?? (usableCtms.value.length === 1 ? usableCtms.value[0].id : null)
+);
+const ctmSelectOptions = computed(() => (props.ctmOptions || []).map(c => ({
+    value: c.id,
+    label: c.label + (c.status === 'expired' ? ' — calibration expired'
+        : c.status === 'none' ? ' — not calibrated'
+        : c.valid_until ? ` — calibrated to ${c.valid_until}` : ''),
+})));
+const selectedCtm = computed(() => (props.ctmOptions || []).find(c => c.id === ctmEquipmentId.value));
+const measuredDims = [
+    { key: 'measured_length_mm', nominal: 'length_mm', label: 'Measured length (mm)' },
+    { key: 'measured_width_mm', nominal: 'width_mm', label: 'Measured width (mm)' },
+    { key: 'measured_height_mm', nominal: 'height_mm', label: 'Measured height (mm)' },
+] as const;
+const ageWindowText = computed(() => {
+    const h = props.ageWindowHours;
+    if (h == null) return null;
+    return h >= 24 ? `± ${h / 24} day(s)` : `± ${h} h`;
+});
+
 const addConcreteSpecimen = () => {
     const nextIdx = concreteSpecimens.value.length + 1;
     concreteSpecimens.value.push({
@@ -149,16 +184,22 @@ const removeConcreteSpecimen = (idx: number) => {
 };
 
 const recalculateSpecimen = (spec: any) => {
+    // Measured size (IS 516) replaces the nominal size when length and width are both entered.
+    const length = Number(spec.measured_length_mm) > 0 ? Number(spec.measured_length_mm) : null;
+    const width = Number(spec.measured_width_mm) > 0 ? Number(spec.measured_width_mm) : null;
+    const height = Number(spec.measured_height_mm) > 0 ? Number(spec.measured_height_mm) : (props.cubeDimensions?.height_mm || 150);
+    const area = length && width ? length * width : (props.cubeDimensions?.area_mm2 || 22500);
+    const volume = length && width ? length * width * height / 1e9 : (props.cubeDimensions?.volume_m3 || 0.003375);
     if (spec.weight_kg !== null && spec.weight_kg !== '' && !isNaN(Number(spec.weight_kg))) {
         const wt = roundCubeValue(spec.weight_kg)!;
-        spec.density = Number((wt / (props.cubeDimensions?.volume_m3 || 0.003375)).toFixed(2));
+        spec.density = Number((wt / volume).toFixed(2));
     } else {
         spec.density = null;
     }
 
     if (spec.load_kn !== null && spec.load_kn !== '' && !isNaN(Number(spec.load_kn))) {
         const load = roundCubeValue(spec.load_kn)!;
-        spec.strength_mpa = Number((load * 1000 / (props.cubeDimensions?.area_mm2 || 22500)).toFixed(2));
+        spec.strength_mpa = Number((load * 1000 / area).toFixed(2));
     } else {
         spec.strength_mpa = null;
     }
@@ -170,8 +211,14 @@ const normalizeCubeInputs = (spec: any) => {
     recalculateSpecimen(spec);
 };
 
+// Damaged / discarded cubes (curing board) never count towards the result.
+const countedSpecimens = computed(() => concreteSpecimens.value.filter((s: any) => !s.excluded));
+const excludedSpecimenCount = computed(() => concreteSpecimens.value.length - countedSpecimens.value.length);
+const tooFewValidSpecimens = computed(() => excludedSpecimenCount.value > 0
+    && countedSpecimens.value.length < Math.max(1, Math.min(2, concreteSpecimens.value.length)));
+
 const concreteAvgStrength = computed(() => {
-    const valid = concreteSpecimens.value
+    const valid = countedSpecimens.value
         .map(s => Number(s.strength_mpa))
         .filter(val => !isNaN(val) && val > 0);
     if (valid.length === 0) return 0;
@@ -179,7 +226,7 @@ const concreteAvgStrength = computed(() => {
 });
 
 const concreteAvgDensity = computed(() => {
-    const valid = concreteSpecimens.value
+    const valid = countedSpecimens.value
         .map(s => Number(s.density))
         .filter(val => !isNaN(val) && val > 0);
     if (valid.length === 0) return 0;
@@ -197,14 +244,14 @@ const percentTargetAchieved = computed(() => {
 // Outlier check based on IS 516:2021 (+/- 15% variation from mean)
 const outlierAnalysis = computed(() => {
     const avg = concreteAvgStrength.value;
-    if (avg <= 0 || concreteSpecimens.value.length < 3) {
+    if (avg <= 0 || countedSpecimens.value.length < 3) {
         return { hasOutlier: false, maxDeviationPct: 0, details: [] };
     }
 
     let maxDev = 0;
     const details = concreteSpecimens.value.map((s, idx) => {
         const val = Number(s.strength_mpa) || 0;
-        if (val <= 0) return { idx, mark: s.ident_mark, devPct: 0, isOutlier: false };
+        if (val <= 0 || (s as any).excluded) return { idx, mark: s.ident_mark, devPct: 0, isOutlier: false };
         const devPct = Number((Math.abs((val - avg) / avg) * 100).toFixed(1));
         if (devPct > maxDev) maxDev = devPct;
         return {
@@ -223,7 +270,8 @@ const outlierAnalysis = computed(() => {
 });
 
 const concreteStatus = computed(() => {
-    if (concreteSpecimens.value.length < 1 || concreteSpecimens.value.some(specimen => !(Number(specimen.weight_kg) > 0 && Number(specimen.load_kn) > 0))) return 'pending';
+    if (tooFewValidSpecimens.value) return 'retest';
+    if (countedSpecimens.value.length < 1 || countedSpecimens.value.some(specimen => !(Number(specimen.weight_kg) > 0 && Number(specimen.load_kn) > 0))) return 'pending';
     if (concreteAvgStrength.value <= 0) return 'pending';
     if (outlierAnalysis.value.hasOutlier) return 'retest';
     if (minStrength.value > 0) {
@@ -704,8 +752,8 @@ const submitExecution = () => {
     if (readOnly.value) return;
     if (isConcreteCubeTest.value) concreteSpecimens.value.forEach(normalizeCubeInputs);
     if (isConcreteCubeTest.value) {
-        const valid = concreteSpecimens.value.filter(s => Number(s.load_kn) > 0 && Number(s.weight_kg) > 0);
-        if (valid.length < 1 || valid.length !== concreteSpecimens.value.length) {
+        const valid = countedSpecimens.value.filter(s => Number(s.load_kn) > 0 && Number(s.weight_kg) > 0);
+        if ((valid.length < 1 && !tooFewValidSpecimens.value) || valid.length !== countedSpecimens.value.length) {
             toast.add({
                 severity: 'error',
                 summary: 'Incomplete specimens',
@@ -719,6 +767,7 @@ const submitExecution = () => {
             test_date: form.test_date,
             remarks: form.remarks,
             concrete_specimens: concreteSpecimens.value,
+            ctm_equipment_id: ctmEquipmentId.value || null,
             avg_strength: concreteAvgStrength.value,
             overall_status: (concreteStatus.value || 'pending').toLowerCase(),
             measurements: []
@@ -1052,6 +1101,29 @@ const printCertificate = () => {
                             </div>
                         </div>
 
+                        <!-- Hardened testing: compression testing machine and age window -->
+                        <div v-if="(ctmOptions && ctmOptions.length) || ageWindowText || excludedSpecimenCount"
+                            class="flex flex-wrap items-end gap-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 px-4 py-3">
+                            <div v-if="ctmOptions && ctmOptions.length" class="w-full sm:w-96">
+                                <BaseSelect v-model="ctmEquipmentId" :options="ctmSelectOptions" optionLabel="label"
+                                    optionValue="value" label="Compression testing machine" placeholder="Select machine"
+                                    :disabled="readOnly" showClear :error="form.errors.ctm_equipment_id" />
+                            </div>
+                            <p v-if="selectedCtm && !['valid', 'expiring'].includes(selectedCtm.status)"
+                                class="text-xs font-bold text-rose-700 dark:text-rose-300">
+                                <i class="pi pi-exclamation-triangle text-[10px] mr-1"></i>This machine has no valid calibration; saving will be refused.
+                            </p>
+                            <p v-else-if="selectedCtm?.status === 'expiring'" class="text-xs font-bold text-amber-700 dark:text-amber-300">
+                                <i class="pi pi-clock text-[10px] mr-1"></i>Calibration expires on {{ selectedCtm.valid_until }}.
+                            </p>
+                            <p v-if="ageWindowText" class="text-xs text-slate-600 dark:text-slate-300">
+                                <i class="pi pi-calendar text-[10px] mr-1"></i>Test this {{ test.age_days }}-day set within {{ ageWindowText }} of the due date (IS 516).
+                            </p>
+                            <p v-if="excludedSpecimenCount" class="text-xs font-bold text-rose-700 dark:text-rose-300">
+                                <i class="pi pi-ban text-[10px] mr-1"></i>{{ excludedSpecimenCount }} cube(s) excluded on the curing board<template v-if="tooFewValidSpecimens"> — too few valid cubes; the set will be marked incomplete for retest</template>.
+                            </p>
+                        </div>
+
                         <!-- CTM Specimens Crushing Table -->
                         <div class="overflow-x-auto border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm">
                             <table class="w-full text-left text-xs">
@@ -1074,6 +1146,10 @@ const printCertificate = () => {
                                             <span class="text-xxs text-slate-400 block font-normal">Vol: {{
                                                 cubeDimensions?.volume_m3 || 0.003375 }}
                                                 m³</span>
+                                        </th>
+                                        <th v-if="showCubeDetails" class="py-3 px-3 min-w-[210px]">
+                                            <span>Measured size (mm)</span>
+                                            <span class="text-xxs text-slate-400 block font-normal">L × W × H, optional</span>
                                         </th>
                                         <th class="py-3 px-3 min-w-[130px]">
                                             <span class="text-indigo-600 dark:text-indigo-400 font-black">CTM Load (kN)
@@ -1104,15 +1180,22 @@ const printCertificate = () => {
                                 </thead>
                                 <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                                     <tr v-for="(spec, sIdx) in concreteSpecimens" :key="sIdx"
-                                        class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                                        class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                                        :class="spec.excluded ? 'opacity-60 bg-rose-50/40 dark:bg-rose-950/10' : ''">
                                         <td class="py-2.5 px-3 text-center font-bold text-slate-500">{{ sIdx + 1 }}</td>
                                         <td class="py-2.5 px-3">
                                             <input v-model="spec.ident_mark" type="text" placeholder="Specimen #"
                                                 class="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs tabular-nums font-semibold text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors" />
+                                            <div v-if="spec.specimen_code" class="mt-1 font-mono text-xxs text-slate-500">{{ spec.specimen_code }}</div>
+                                            <div v-if="spec.excluded" class="mt-0.5 text-xxs font-bold text-rose-700 dark:text-rose-300"
+                                                :title="spec.exclusion_reason || ''">
+                                                <i class="pi pi-ban text-[9px] mr-0.5"></i>Excluded<template v-if="spec.exclusion_reason">: {{ spec.exclusion_reason }}</template>
+                                            </div>
                                         </td>
                                         <td class="py-2.5 px-3">
                                             <input v-model.number="spec.weight_kg" @input="recalculateSpecimen(spec)"
                                                 @blur="normalizeCubeInputs(spec)" type="number" step="0.01" min="0.01"
+                                                :disabled="spec.excluded"
                                                 placeholder="e.g. 8.25"
                                                 class="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs tabular-nums font-bold text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors" />
                                         </td>
@@ -1120,9 +1203,19 @@ const printCertificate = () => {
                                             class="py-2.5 px-3 tabular-nums font-bold text-xs text-slate-700 dark:text-slate-300">
                                             {{ spec.density ? `${spec.density}` : '-' }}
                                         </td>
+                                        <td v-if="showCubeDetails" class="py-2.5 px-3">
+                                            <div class="flex items-center gap-1">
+                                                <input v-for="dim in measuredDims" :key="dim.key"
+                                                    v-model.number="spec[dim.key]" @input="recalculateSpecimen(spec)" type="number" step="0.1" min="10"
+                                                    :disabled="spec.excluded" :aria-label="dim.label"
+                                                    :placeholder="String(cubeDimensions?.[dim.nominal] || 150)"
+                                                    class="w-16 px-1.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs tabular-nums text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-indigo-500" />
+                                            </div>
+                                        </td>
                                         <td class="py-2.5 px-3">
                                             <input v-model.number="spec.load_kn" @input="recalculateSpecimen(spec)"
                                                 @blur="normalizeCubeInputs(spec)" type="number" step="0.01" min="0.01"
+                                                :disabled="spec.excluded"
                                                 placeholder="e.g. 510.00"
                                                 class="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border-2 border-indigo-300 dark:border-indigo-700/60 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 rounded-xl text-xs tabular-nums font-black text-indigo-700 dark:text-indigo-300 transition-colors" />
                                         </td>
@@ -1140,7 +1233,7 @@ const printCertificate = () => {
                                         </td>
                                         <td v-if="showCubeDetails"
                                             class="py-2.5 px-3 text-center tabular-nums text-xxs">
-                                            <template v-if="concreteAvgStrength > 0 && spec.strength_mpa">
+                                            <template v-if="concreteAvgStrength > 0 && spec.strength_mpa && !spec.excluded">
                                                 <span :class="[
                                                     'font-bold px-2 py-0.5 rounded-md inline-block',
                                                     Math.abs((spec.strength_mpa - concreteAvgStrength) / concreteAvgStrength) * 100 > 15
@@ -1154,7 +1247,7 @@ const printCertificate = () => {
                                             <span v-else class="text-slate-300">-</span>
                                         </td>
                                         <td class="py-2.5 px-2 text-center w-12">
-                                            <button v-if="concreteSpecimens.length > 1" type="button"
+                                            <button v-if="concreteSpecimens.length > 1 && !spec.specimen_code" type="button"
                                                 @click="removeConcreteSpecimen(sIdx)"
                                                 class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
                                                 title="Remove Specimen">

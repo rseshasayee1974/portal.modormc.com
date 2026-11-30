@@ -61,6 +61,8 @@ class QCDashboardController extends Controller
             ],
             'recentTests' => $recentTests,
             'recentFailures' => $recentFailures,
+            // Hardened concrete testing tiles (only for a single selected plant).
+            'hardened' => $plantId ? app(\App\Services\QC\Hardened\HardenedSummaryService::class)->summary((int) $plantId) : null,
         ]);
     }
 }

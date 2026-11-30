@@ -119,6 +119,10 @@ class PermissionSeeder extends Seeder
             'QC_CONFIG' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE'],
             'QC_SAMPLE' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE'],
             'QC_REPORT' => ['VIEW', 'EXPORT', 'PDF'],
+            'QC_EQUIPMENT' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE'],
+            'QC_CURING' => ['VIEW', 'CREATE', 'UPDATE'],
+            'QC_CONFORMITY' => ['VIEW'],
+            'QC_NCR' => ['VIEW', 'CREATE', 'UPDATE', 'CLOSE'],
             
             // Master Data / Settings
             'NOTIFICATION_EMAIL' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE'],
@@ -286,8 +290,8 @@ class PermissionSeeder extends Seeder
         $labTechRole = Role::where('code', 'LAB_TECHNICIAN')->first();
         if ($labTechRole) {
             $labTechPermissions = array_filter($allPermissionNames, function($p) {
-                return Str::startsWith($p, ['QC_TEST', 'QC_SAMPLE', 'CONCRETE_QUALITY_TEST'])
-                       || in_array($p, ['QC.VIEW', 'QC_CONFIG.VIEW', 'QC_REPORT.VIEW', 'PRODUCT.VIEW', 'MIX_DESIGN.VIEW', 'CONCRETE_GRADE.VIEW']);
+                return Str::startsWith($p, ['QC_TEST', 'QC_SAMPLE', 'QC_CURING', 'CONCRETE_QUALITY_TEST'])
+                       || in_array($p, ['QC.VIEW', 'QC_CONFIG.VIEW', 'QC_REPORT.VIEW', 'QC_EQUIPMENT.VIEW', 'QC_CONFORMITY.VIEW', 'QC_NCR.VIEW', 'PRODUCT.VIEW', 'MIX_DESIGN.VIEW', 'CONCRETE_GRADE.VIEW']);
             });
             $labTechRole->syncPermissions($labTechPermissions);
         }

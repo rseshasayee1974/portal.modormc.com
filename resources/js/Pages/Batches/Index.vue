@@ -569,13 +569,13 @@ const batchSheetAction = async (batch: any, action: 'download' | 'print' | 'prev
         };
         add('_token', document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')!.content);
         if (action === 'print') add('print', '1');
-        if (table) {
+        if (table && Number(table.dataset.runSize) > 0) {
             const headers = Array.from(table.tHead!.rows[1].cells);
             const materials = headers.slice(1).map(cell => ({ id: cell.dataset.productId, target: cell.dataset.target || '0' }));
             const columns = headers.map(cell =>
                 (cell.querySelector('.p-select-label')?.textContent ?? cell.textContent ?? '').trim());
             const rows = Array.from(table.tBodies[0].rows, row => Array.from(row.cells, cell =>
-                cell.querySelector<HTMLInputElement>('input:not([type="hidden"])')?.value ??
+                cell.dataset.exportLabel ?? cell.querySelector<HTMLInputElement>('input:not([type="hidden"])')?.value ??
                 (cell.textContent ?? '').trim().replace(/\s+/g, ' ')));
             add('materials_display', JSON.stringify({ columns, materials, rows, runSize: table.dataset.runSize, productionQty: table.dataset.productionQty }));
         }

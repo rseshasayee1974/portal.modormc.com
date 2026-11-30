@@ -15,6 +15,19 @@ const props = defineProps<{
     };
     recentTests: any[];
     recentFailures: any[];
+    // Hardened concrete testing summary (null when no single plant is selected).
+    hardened?: {
+        due_today: number;
+        overdue: number;
+        open_ncrs: number;
+        pass_rate_28: number | null;
+        tested_28: number;
+        not_demoulded: number;
+        tanks_no_reading_today: number;
+        tanks_out_of_range: number;
+        calibration_attention: number;
+        grade_statistics: { grade: string; results: number; mean: number | null; sd: number | null; sd_source: string }[];
+    } | null;
 }>();
 </script>
 
@@ -125,6 +138,55 @@ const props = defineProps<{
                         </div>
                     </template>
                 </Card>
+            </div>
+
+            <!-- Hardened concrete testing -->
+            <div v-if="hardened" class="space-y-3">
+                <h2 class="text-base font-bold text-gray-900 dark:text-gray-100">Hardened concrete testing</h2>
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <Link :href="route('quality.hardened.due')" class="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 hover:border-indigo-300">
+                        <div class="text-xs font-bold uppercase tracking-wider text-gray-500"><i class="pi pi-clock text-[10px] mr-1"></i>Due today</div>
+                        <div class="text-2xl font-black text-gray-900 dark:text-gray-100 mt-1">{{ hardened.due_today }}</div>
+                        <div class="text-xs mt-0.5" :class="hardened.overdue ? 'text-rose-700 dark:text-rose-300 font-bold' : 'text-gray-500'">
+                            <i v-if="hardened.overdue" class="pi pi-exclamation-triangle text-[10px] mr-0.5"></i>{{ hardened.overdue }} overdue
+                        </div>
+                    </Link>
+                    <Link :href="route('quality.hardened.ncr.index')" class="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 hover:border-indigo-300">
+                        <div class="text-xs font-bold uppercase tracking-wider text-gray-500"><i class="pi pi-file text-[10px] mr-1"></i>Open NCRs</div>
+                        <div class="text-2xl font-black text-gray-900 dark:text-gray-100 mt-1">{{ hardened.open_ncrs }}</div>
+                        <div class="text-xs text-gray-500 mt-0.5">open or investigating</div>
+                    </Link>
+                    <Link :href="route('quality.hardened.conformity')" class="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 hover:border-indigo-300">
+                        <div class="text-xs font-bold uppercase tracking-wider text-gray-500"><i class="pi pi-check-circle text-[10px] mr-1"></i>28-day pass rate</div>
+                        <div class="text-2xl font-black text-gray-900 dark:text-gray-100 mt-1">{{ hardened.pass_rate_28 !== null ? hardened.pass_rate_28 + '%' : '—' }}</div>
+                        <div class="text-xs text-gray-500 mt-0.5">{{ hardened.tested_28 }} set(s), last 90 days</div>
+                    </Link>
+                    <Link :href="route('quality.hardened.curing.board')" class="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 hover:border-indigo-300">
+                        <div class="text-xs font-bold uppercase tracking-wider text-gray-500"><i class="pi pi-inbox text-[10px] mr-1"></i>Curing &amp; equipment</div>
+                        <div class="text-xs mt-2 space-y-0.5">
+                            <div :class="hardened.not_demoulded ? 'text-rose-700 dark:text-rose-300 font-bold' : 'text-gray-600 dark:text-gray-300'">{{ hardened.not_demoulded }} cube(s) not demoulded</div>
+                            <div :class="hardened.tanks_out_of_range ? 'text-rose-700 dark:text-rose-300 font-bold' : 'text-gray-600 dark:text-gray-300'">{{ hardened.tanks_out_of_range }} tank(s) out of range</div>
+                            <div :class="hardened.tanks_no_reading_today ? 'text-amber-700 dark:text-amber-300 font-bold' : 'text-gray-600 dark:text-gray-300'">{{ hardened.tanks_no_reading_today }} tank(s) not logged today</div>
+                            <div :class="hardened.calibration_attention ? 'text-amber-700 dark:text-amber-300 font-bold' : 'text-gray-600 dark:text-gray-300'">{{ hardened.calibration_attention }} instrument(s) need calibration</div>
+                        </div>
+                    </Link>
+                </div>
+                <div v-if="hardened.grade_statistics.length" class="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 overflow-x-auto">
+                    <table class="min-w-full text-sm">
+                        <thead class="text-[11px] uppercase tracking-wider text-gray-500 bg-gray-50 dark:bg-gray-800/60">
+                            <tr><th class="px-4 py-2 text-left">Grade</th><th class="px-4 py-2 text-right">28-day results</th><th class="px-4 py-2 text-right">Mean (MPa)</th><th class="px-4 py-2 text-right">SD (MPa)</th><th class="px-4 py-2 text-left">SD source</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                            <tr v-for="row in hardened.grade_statistics" :key="row.grade">
+                                <td class="px-4 py-2 font-bold">{{ row.grade }}</td>
+                                <td class="px-4 py-2 text-right font-mono">{{ row.results }}</td>
+                                <td class="px-4 py-2 text-right font-mono">{{ row.mean !== null ? row.mean.toFixed(2) : '—' }}</td>
+                                <td class="px-4 py-2 text-right font-mono">{{ row.sd !== null ? row.sd.toFixed(2) : '—' }}</td>
+                                <td class="px-4 py-2 text-xs text-gray-500">{{ row.sd_source }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
             </div>
 
             <!-- Recent Activity Grids -->

@@ -112,13 +112,6 @@ const storedRunCount = (batch: any): number => Math.max(0, ...(batch?.materials 
     (item: any) => Number(String(item.material_name).match(/Run (\d+)/i)?.[1] || 0)
 ));
 
-const resolveCapacity = (batch: any, order: any, volume: number) => {
-    const capacity = [batch?.mixer_capacity, order?.plant?.mixer_capacity, order?.mixer_capacity,
-        (page.props as any).active_plant?.mixer_capacity, (page.props as any).mixer_capacity]
-        .map(Number).find(value => Number.isFinite(value) && value > 0);
-    return capacity ?? (volume > 0 ? volume / Math.max(1, storedRunCount(batch)) : 1);
-};
-
 const form = useForm({
     customer_id: null as number | null,
     sales_order_id: props.batch?.sales_order_id ?? (props.salesOrders?.[0]?.id ?? null),
@@ -158,25 +151,20 @@ const selectedSalesOrder = computed(() => {
     return props.salesOrders?.find(wo => Number(wo.id) === Number(form.sales_order_id)) || props.batch?.sales_order;
 });
 
-const mixerCapacity = computed(() => resolveCapacity(props.batch, selectedSalesOrder.value, Number(form.batch_size)));
-
-const numberOfRuns = computed(() => {
-    const size = Number(form.batch_size || 1);
-    const cap = mixerCapacity.value;
-    if (size === Number(props.batch?.batch_size)) {
-        const storedRuns = storedRunCount(props.batch);
-        if (storedRuns) return storedRuns;
-    }
-    return Math.ceil(Number((size / cap).toFixed(9))) || 1;
+const mixerCapacity = computed(() => {
+    const capacity = Number(props.batch?.plant?.mixer_capacity);
+    return Number.isFinite(capacity) && capacity > 0 ? capacity : 0;
 });
 
 const runSizes = computed(() => {
     const size = Number(form.batch_size || 1);
     const cap = mixerCapacity.value;
+    if (!(cap > 0)) return [];
     return Array.from({ length: Math.ceil(Number((size / cap).toFixed(9))) }, (_, index) =>
         Number(Math.min(cap, size - index * cap).toFixed(3))
     );
 });
+const numberOfRuns = computed(() => Math.max(runSizes.value.length, storedRunCount(props.batch)));
 
 const customSettings = page.props.custom_settings as any;
 const actualConsumptionVariation = computed(() => {
@@ -823,16 +811,18 @@ const fetchConsumption = async () => {
 const generatedRuns = new WeakMap<BatchMaterial, Map<number, number | null>>();
 
 const fillGeneratedRuns = (material: BatchMaterial) => {
-    const size = displayedRunSize.value;
+    const size = mixerCapacity.value;
     if (!material.product_id || !(size > 0)) return;
-    const volumes = runSizes.value.length === numberOfRuns.value
-        ? runSizes.value : Array(numberOfRuns.value).fill(size);
+    const volumes = runSizes.value;
     const displayed = displayRunQuantities.value[Number(material.product_id)];
     const digits = Math.min(runPrecision(material), 2);
     const candidates = displayed == null ? volumes.map(() => null)
         : calculations.value.generateRuns(Number(displayed.toFixed(digits)), size, volumes, runTolerance(material));
     const previous = generatedRuns.get(material);
     const generated = new Map<number, number | null>();
+    previous?.forEach((oldValue, index) => {
+        if (index >= volumes.length && index < material.runs.length && material.runs[index] === oldValue) material.runs[index] = null;
+    });
     candidates.forEach((candidate, index) => {
         const current = material.runs[index];
         if (current != null && previous?.get(index) !== current) return;
@@ -925,15 +915,11 @@ const moistureMaterialsForCalculation = computed(() => {
     });
 });
 
-// Numbered legacy runs can have a different size from the plant's current mixer.
-const displayedRunSize = computed(() => {
-    if (runSizes.value.length === numberOfRuns.value) return runSizes.value[0] ?? 0;
-    return numberOfRuns.value > 0 ? Number((form.batch_size / numberOfRuns.value).toFixed(3)) : 0;
-});
+
 
 const targetNumber = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 6 });
 const liveRun = computed(() => {
-    const size = displayedRunSize.value;
+    const size = mixerCapacity.value;
     const readings = new Map(inlineReadings.value.map(row => [row.product_id, row]));
     const quantities = new Map<number, number>();
     const steps = new Map<number, string[]>();
@@ -1027,9 +1013,9 @@ const actualInputQuantity = (item: BatchMaterial) => {
 const updateActualQuantity = (item: BatchMaterial, value: number | null) => {
     const id = Number(item.product_id);
     displayRunQuantities.value[id] = value;
-    if (liveRun.value.displayOnly.has(id) || !(displayedRunSize.value > 0)) return;
+    if (liveRun.value.displayOnly.has(id) || !(mixerCapacity.value > 0)) return;
     item.entered_actual_qty = value == null ? null
-        : calculations.value.batchQuantityFromRate(value / displayedRunSize.value, form.batch_size);
+        : calculations.value.batchQuantityFromRate(value / mixerCapacity.value, form.batch_size);
 };
 
 const updateMoisture = (productId: number, field: MoistureField, value: number | null) => {
@@ -1092,7 +1078,7 @@ watch(numberOfRuns, (newVal) => {
 }, { immediate: true });
 // Keep generated cells in sync with the editable per-run row, including partial loads.
 watch(() => [
-    isLocked.value, displayedRunSize.value, numberOfRuns.value, actualConsumptionVariation.value,
+    isLocked.value, mixerCapacity.value, numberOfRuns.value, actualConsumptionVariation.value,
     ...runSizes.value,
     ...form.materials.flatMap(material => [material, displayRunQuantities.value[Number(material.product_id)]]),
 ], () => {
@@ -1116,6 +1102,11 @@ const submit = (onSuccessCallback?: () => void) => {
     // console.trace();
     form.clearErrors();
     if (isLocked.value) return;
+
+    if (!mixerCapacity.value && form.materials.some(material => material.product_id)) {
+        Swal.fire({ icon: 'warning', title: 'Mixer capacity required', text: 'Set the mixer capacity in the Plant module before saving batch materials.' });
+        return;
+    }
 
     if (!form.load_time) {
         form.load_time = entityCalendarDate();
@@ -1670,7 +1661,7 @@ console.log('test');
                                 <div v-else class="grid grid-cols-1">
                                     <div
                                         class="overflow-auto max-h-[620px] min-w-0 border border-slate-200 rounded-xl shadow-sm bg-white">
-                                        <table :data-batch-materials="batch.id" :data-run-size="displayedRunSize" :data-production-qty="form.batch_size" class="w-full text-left border-collapse whitespace-nowrap">
+                                        <table :data-batch-materials="batch.id" :data-run-size="mixerCapacity" :data-production-qty="form.batch_size" class="w-full text-left border-collapse whitespace-nowrap">
                                             <thead class="sticky top-0 z-20">
                                                 <tr class="bg-slate-900 text-white">
                                                     <th class="p-0" :colspan="form.materials.length + 1">
@@ -1724,12 +1715,12 @@ console.log('test');
                                                 <tr>
                                                     <td
                                                         class="border-r border-slate-200 px-4 py-2.5 font-bold bg-slate-50 text-slate-600 uppercase text-[10px] tracking-wider sticky left-0 z-10 shadow-[1px_0_0_0_#e2e8f0]">
-                                                        Actual Qty per {{ displayedRunSize }} m³ run</td>
+                                                        {{ mixerCapacity ? 'Actual Qty per ' + mixerCapacity + ' m³ run' : 'Set mixer capacity in the Plant module' }}</td>
                                                     <td v-for="(item, index) in form.materials" :key="index"
                                                         class="border-r border-slate-200 px-3 py-2 bg-white">
-                                                        <BaseInputNumber :modelValue="displayRunQuantities[Number(item.product_id)] ?? (isAdmixture(item) ? 0 : null)"
+                                                        <BaseInputNumber :modelValue="mixerCapacity ? (displayRunQuantities[Number(item.product_id)] ?? (isAdmixture(item) ? 0 : null)) : null"
                                                             @update:modelValue="updateActualQuantity(item, $event)"
-                                                            :min="0" :disabled="!liveRun.displayOnly.has(Number(item.product_id)) && (isLocked || !(form.batch_size > 0))"
+                                                            :min="0" :disabled="!mixerCapacity || (!liveRun.displayOnly.has(Number(item.product_id)) && (isLocked || !(form.batch_size > 0)))"
                                                             :label="item.material_name + ' actual quantity per run'"
                                                             fieldClass="[&_label]:sr-only"
                                                             :minFractionDigits="Math.min(runPrecision(item), 2)"
@@ -1737,8 +1728,8 @@ console.log('test');
                                                             :fluid="true"
                                                             :error="form.errors[`materials.${index}.entered_actual_qty`]"
                                                             class="!text-[11px] !font-bold text-center" />
-                                                        <div v-if="item.product_id && displayedRunSize > 0" class="mt-2 max-w-72 whitespace-normal rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs leading-5 tabular-nums text-slate-600">
-                                                            <p class="font-medium text-slate-800">Target scaled to run size</p>
+                                                        <div v-if="item.product_id && mixerCapacity > 0" class="mt-2 max-w-72 whitespace-normal rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs leading-5 tabular-nums text-slate-600">
+                                                            <p class="font-medium text-slate-800">Target × plant mixer capacity</p>
                                                             <p v-for="(line, step) in liveRun.steps.get(Number(item.product_id))" :key="step">{{ line }}</p>
                                                             <p class="font-semibold text-slate-800">Calculated per run: {{ liveRun.quantities.get(Number(item.product_id))?.toLocaleString('en-IN', { minimumFractionDigits: Math.min(runPrecision(item), 2), maximumFractionDigits: Math.min(runPrecision(item), 2) }) }} kg</p>
                                                             <p v-if="displayRunQuantities[Number(item.product_id)] !== liveRun.quantities.get(Number(item.product_id))">Actual quantity manually edited.</p>
@@ -1790,9 +1781,12 @@ console.log('test');
                                                 </tr>
                                                 <!-- Runs Rows -->
                                                 <tr v-for="runIdx in numberOfRuns" :key="runIdx">
-                                                    <td
+                                                    <td :data-export-label="`Run ${runIdx} Actual`"
                                                         class="border-r border-slate-200 px-4 py-2.5 font-bold bg-slate-50 text-slate-600 uppercase text-[10px] tracking-wider sticky left-0 z-10 shadow-[1px_0_0_0_#e2e8f0]">
                                                         Run {{ runIdx }} Actual
+                                                        <span class="block font-medium normal-case">
+                                                            {{ runIdx > runSizes.length ? 'Saved reading' : runSizes[runIdx - 1] + ' m³' + (runSizes[runIdx - 1] < mixerCapacity ? ' · Partial run' : '') }}
+                                                        </span>
                                                     </td>
                                                     <td v-for="(item, index) in form.materials" :key="index"
                                                         class="border-r border-slate-200 px-3 py-2 bg-white">

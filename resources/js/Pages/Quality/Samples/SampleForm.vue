@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { usePermissions } from '@/Composables/usePermissions';
 import { entityToday, entityLocaleDate, entityAddDays } from '@/Utils/entityDateTime';
-import { useForm, Link, router } from '@inertiajs/vue3';
+import { useForm, Link, router, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue';
 import BaseInput from '@/Components/Base/BaseInput.vue';
@@ -75,6 +75,16 @@ const form = useForm({
     specimen_count: props.sample?.specimen_count || 3,
     curing_tank_id: props.sample?.curing_tank_id || 'Tank-1 (27±2°C)',
     sample_quantity: props.sample?.sample_quantity || '3 Cubes',
+    // Hardened concrete testing (casting details)
+    sample_origin: (props.sample ? props.sample.sample_origin ?? null : 'plant') as string | null,
+    pour_quantity_m3: props.sample?.pour_quantity_m3 ?? '',
+    structure_element: props.sample?.structure_element || '',
+    cast_by_personnel_id: props.sample?.cast_by_personnel_id ?? null,
+    // Fresh concrete readings (IS 1199)
+    specified_slump_mm: props.sample?.specified_slump_mm ?? '',
+    fresh_density_kg_m3: props.sample?.fresh_density_kg_m3 ?? '',
+    air_content_pct: props.sample?.air_content_pct ?? '',
+    air_entrained: Boolean(props.sample?.air_entrained),
     schedule_milestones: [] as number[],
     test_type_ids: props.sample?.tests ? props.sample.tests.map((t: any) => t.test_type_id) : [],
     status: props.sample?.status || 'pending_test',
@@ -334,7 +344,70 @@ const loadSource = (row?: any) => {
     form.concrete_grade_id = row.sample?.concrete_grade_id || row.dispatch.mix_design?.concrete_grade_id || row.order.mix_design?.concrete_grade_id || null;
     form.site_name = row.sample?.site_name || row.dispatch.unload_site?.name || row.order.site?.name || '';
     form.truck_no = row.sample?.truck_no || row.dispatch.truck?.registration || '';
+    // Older samples have no origin recorded; keep it empty rather than assuming the plant.
+    if (row.sample && row.sample.sample_origin == null) form.sample_origin = null;
 };
+
+// Fresh concrete checks (mirrors FreshConcreteCheckService; limits from config/qc_hardened.php).
+const freshLimits = computed<any>(() => (usePage().props as any).freshLimits ?? null);
+const numberOrNull = (v: any) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
+const freshChecks = computed(() => {
+    const l = freshLimits.value;
+    if (!l) return [];
+    const slump = numberOrNull(form.slump_mm);
+    const specified = numberOrNull(form.specified_slump_mm);
+    const temp = numberOrNull(form.concrete_temp_c);
+    const density = numberOrNull(form.fresh_density_kg_m3);
+    const air = numberOrNull(form.air_content_pct);
+    const within = (v: number, min: number, max: number) => v >= min - 1e-9 && v <= max + 1e-9;
+    return [
+        {
+            label: 'Slump', value: slump, unit: 'mm',
+            limit: specified !== null ? `${specified} ± ${l.slump_tolerance_mm} mm` : 'enter specified slump',
+            status: slump === null || specified === null ? 'not_checked' : Math.abs(slump - specified) <= l.slump_tolerance_mm + 1e-9 ? 'pass' : 'fail',
+        },
+        {
+            label: 'Temperature', value: temp, unit: '°C', limit: `≤ ${l.max_concrete_temp_c} °C`,
+            status: temp === null ? 'not_checked' : temp <= l.max_concrete_temp_c + 1e-9 ? 'pass' : 'fail',
+        },
+        {
+            label: 'Wet density', value: density, unit: 'kg/m³', limit: `${l.density_kg_m3.min}–${l.density_kg_m3.max} kg/m³`,
+            status: density === null ? 'not_checked' : within(density, l.density_kg_m3.min, l.density_kg_m3.max) ? 'pass' : 'fail',
+        },
+        {
+            label: 'Air content', value: air, unit: '%',
+            limit: form.air_entrained ? `${l.air_entrained_pct.min}–${l.air_entrained_pct.max} %` : `≤ ${l.max_air_pct} %`,
+            status: air === null ? 'not_checked'
+                : form.air_entrained ? (within(air, l.air_entrained_pct.min, l.air_entrained_pct.max) ? 'pass' : 'fail')
+                    : air <= l.max_air_pct + 1e-9 ? 'pass' : 'fail',
+        },
+    ];
+});
+const freshStatusMeta: Record<string, { label: string; icon: string; cls: string }> = {
+    pass: { label: 'Within limit', icon: 'pi pi-check-circle', cls: 'text-emerald-700 dark:text-emerald-300' },
+    fail: { label: 'Outside limit', icon: 'pi pi-times-circle', cls: 'text-rose-700 dark:text-rose-300' },
+    not_checked: { label: 'Not checked', icon: 'pi pi-minus-circle', cls: 'text-slate-500 dark:text-slate-400' },
+};
+
+// IS 456 cl 15.2.2 sampling requirement for the pour of the selected dispatch.
+const samplingRequirement = ref<any | null>(null);
+const sampleOriginOptions = [
+    { label: 'Plant', value: 'plant' },
+    { label: 'Site', value: 'site' },
+    { label: 'In-situ (core / NDT)', value: 'in_situ' },
+];
+let requirementRequest = 0;
+watch(() => form.dispatch_id, async (dispatchId) => {
+    const request = ++requirementRequest;
+    samplingRequirement.value = null;
+    if (!dispatchId || !can('QC_SAMPLE.VIEW')) return;
+    try {
+        const { data } = await axios.get(route('quality.hardened.sampling-requirement'), { params: { dispatch_id: dispatchId } });
+        if (request === requirementRequest) samplingRequirement.value = data;
+    } catch {
+        // The requirement is advisory; the form keeps working without it.
+    }
+}, { immediate: true });
 watch(sourceKey, key => {
     if (!editing.value) loadSource(selectableSources.value.find(row => row.key === key));
 });
@@ -541,6 +614,10 @@ const submit = () => {
                 <button v-else type="button" class="qc-menu-item" disabled><i class="pi pi-print"
                         aria-hidden="true"></i>Print
                     results</button>
+                <a v-if="actionRow.sample && can('QC_SAMPLE.VIEW')"
+                    :href="route('quality.hardened.samples.labels', actionRow.sample.id)"
+                    target="_blank" rel="noopener" class="qc-menu-item" @click="actionPopover?.hide()"><i
+                        class="pi pi-qrcode" aria-hidden="true"></i>Print cube labels</a>
                 <div class="border-t border-slate-100 pt-1">
                     <BaseDeleteButton v-if="actionRow.sample"
                         :disabled="!can(actionRow.test ? 'QC_TEST.DELETE' : 'QC_SAMPLE.DELETE')"
@@ -666,6 +743,18 @@ const submit = () => {
                                 :error="form.errors.concrete_temp_c" />
                             <BaseInput v-model="form.ambient_temp_c" type="number" step="0.5" label="Ambient temp (C)"
                                 :error="form.errors.ambient_temp_c" />
+                            <BaseInput v-model="form.specified_slump_mm" type="number" step="5" min="0" max="500"
+                                label="Specified slump (mm)" hint="From the order / mix design"
+                                :error="form.errors.specified_slump_mm" />
+                            <BaseInput v-model="form.fresh_density_kg_m3" type="number" step="1" min="1000" max="3500"
+                                label="Wet density (kg/m³)" :error="form.errors.fresh_density_kg_m3" />
+                            <BaseInput v-model="form.air_content_pct" type="number" step="0.1" min="0" max="20"
+                                label="Air content (%)" :error="form.errors.air_content_pct" />
+                            <label class="flex items-center gap-2 self-center text-xs font-semibold text-slate-600 dark:text-slate-300 pt-5">
+                                <input v-model="form.air_entrained" type="checkbox"
+                                    class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-100" />
+                                Air-entrained concrete
+                            </label>
                             <BaseSelect v-model="form.specimen_size" label="Mould size" :options="mouldOptions"
                                 optionLabel="label" optionValue="value" :disabled="metadataReadOnly"
                                 :error="form.errors.specimen_size" />
@@ -675,7 +764,56 @@ const submit = () => {
                                 max="30" step="1" :error="form.errors.specimen_count" />
                             <BaseInput v-model="form.sample_quantity" label="Sample quantity"
                                 :error="form.errors.sample_quantity" />
+                            <BaseSelect v-model="form.sample_origin" label="Cast at" :options="sampleOriginOptions"
+                                optionLabel="label" optionValue="value" :error="form.errors.sample_origin" />
+                            <BaseSelect v-model="form.cast_by_personnel_id" label="Cast by" :options="personnelOptions"
+                                optionLabel="label" optionValue="value" filter :error="form.errors.cast_by_personnel_id" />
+                            <BaseInput v-model="form.pour_quantity_m3" type="number" step="0.01" min="0"
+                                label="Quantity represented (m³)" hint="Defaults to the load quantity"
+                                :error="form.errors.pour_quantity_m3" />
+                            <BaseInput v-model="form.structure_element" label="Structure element"
+                                placeholder="e.g. Slab L3, grid B-C" class="sm:col-span-2"
+                                :error="form.errors.structure_element" />
                         </fieldset>
+                        <div v-if="freshChecks.length && !metadataReadOnly"
+                            class="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 sm:col-span-2 lg:col-span-5 dark:border-slate-700 dark:bg-slate-800/40"
+                            aria-label="Fresh concrete checks">
+                            <div class="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                Fresh concrete checks (IS 1199)
+                            </div>
+                            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                                <div v-for="check in freshChecks" :key="check.label"
+                                    class="rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900">
+                                    <div class="flex items-center justify-between gap-2 text-xs">
+                                        <span class="font-semibold text-slate-700 dark:text-slate-200">{{ check.label }}</span>
+                                        <span class="inline-flex items-center gap-1 font-bold" :class="freshStatusMeta[check.status].cls">
+                                            <i :class="freshStatusMeta[check.status].icon" class="text-[10px]" aria-hidden="true"></i>{{ freshStatusMeta[check.status].label }}
+                                        </span>
+                                    </div>
+                                    <div class="mt-1 text-[11px] text-slate-500">
+                                        <span class="font-mono font-bold text-slate-800 dark:text-slate-100">{{ check.value !== null ? check.value + ' ' + check.unit : '—' }}</span>
+                                        · limit {{ check.limit }}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div v-if="samplingRequirement && samplingRequirement.required > 0"
+                            class="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border px-4 py-2.5 text-xs sm:col-span-2 lg:col-span-5"
+                            :class="samplingRequirement.shortfall > 0
+                                ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200'
+                                : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200'"
+                            role="status">
+                            <span class="font-bold"><i class="pi pi-info-circle mr-1" aria-hidden="true"></i>IS 456 sampling</span>
+                            <span>Pour on {{ entityLocaleDate(samplingRequirement.pour_date) }}
+                                <template v-if="samplingRequirement.grade_name"> · {{ samplingRequirement.grade_name }}</template>
+                                <template v-if="samplingRequirement.site_name"> · {{ samplingRequirement.site_name }}</template>:
+                                {{ samplingRequirement.quantity_m3 }} m³ in {{ samplingRequirement.dispatch_count }} load(s)</span>
+                            <span>Required {{ samplingRequirement.required }} · Taken {{ samplingRequirement.taken }}</span>
+                            <span v-if="samplingRequirement.shortfall > 0" class="font-bold">
+                                {{ samplingRequirement.shortfall }} more sample(s) needed for this pour
+                            </span>
+                            <span v-else class="font-bold">Sampling requirement met</span>
+                        </div>
                         <section v-else
                             class="rounded-xl border border-slate-200 bg-slate-50 p-4 sm:col-span-2 lg:col-span-5 dark:border-slate-700 dark:bg-slate-800/50"
                             aria-label="Existing sample details">

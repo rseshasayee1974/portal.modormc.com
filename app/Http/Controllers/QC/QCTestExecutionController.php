@@ -180,6 +180,8 @@ class QCTestExecutionController extends Controller
                 $firstTest ??= $test;
             }
             $sample->update(['status' => 'pending_test']);
+            // Hardened testing: register cubes for the newly scheduled ages.
+            app(\App\Services\QC\SpecimenCastingService::class)->castSample($sample);
             return redirect()->route('quality.tests.execute', $firstTest);
         });
     }
@@ -249,7 +251,38 @@ class QCTestExecutionController extends Controller
             'rules' => $mergedRules,
             'isConcreteCubeTest' => $isConcrete,
             'cubeDimensions' => $isConcrete ? $cubeCalculator->dimensions($test) : null,
+            // Hardened testing: testing machines and the permitted age window.
+            'ctmOptions' => $isConcrete ? $this->ctmOptions((int) $test->plant_id) : [],
+            'ageWindowHours' => $isConcrete && $test->age_days
+                ? (config('qc_hardened.age_tolerance_hours')[(int) $test->age_days] ?? null)
+                : null,
         ]);
+    }
+
+    /**
+     * Active compression testing machines of the plant with their calibration state for today.
+     */
+    private function ctmOptions(int $plantId): array
+    {
+        $guard = app(\App\Services\QC\EquipmentCalibrationGuard::class);
+
+        return \App\Models\QC\QcLabEquipment::where('plant_id', $plantId)
+            ->ofType(\App\Models\QC\QcLabEquipment::TYPE_CTM)
+            ->active()
+            ->orderBy('code')
+            ->get()
+            ->map(function ($machine) use ($guard) {
+                $calibration = $machine->validCalibrationOn();
+
+                return [
+                    'id' => $machine->id,
+                    'label' => $machine->code.' · '.$machine->name,
+                    'status' => $guard->status($machine),
+                    'valid_until' => $calibration?->valid_until?->toDateString(),
+                ];
+            })
+            ->values()
+            ->all();
     }
 
     public function destroy(QcTest $test)
@@ -259,6 +292,13 @@ class QCTestExecutionController extends Controller
         DB::transaction(function () use ($test) {
             $sample = $test->sample;
             $test->delete();
+            // Hardened testing: a withdrawn acceptance-age result changes the conformity groups.
+            if ($sample?->concrete_grade_id) {
+                $conformity = app(\App\Services\QC\ConformityEvaluationService::class);
+                $plantId = (int) $test->plant_id;
+                $gradeId = (int) $sample->concrete_grade_id;
+                DB::afterCommit(fn () => $conformity->rebuild($plantId, $gradeId));
+            }
             $sample->update(['status' => $sample->tests()->whereIn('overall_status', ['pending', 'retest'])->exists()
                 ? 'pending_test' : ($sample->tests()->exists() ? 'completed' : 'pending_test')]);
         });
@@ -284,6 +324,7 @@ class QCTestExecutionController extends Controller
                 'sets.*.age_days' => 'nullable|integer',
                 'sets.*.client_sign_name' => 'nullable|string|max:150',
                 'sets.*.qc_sign_name' => 'nullable|string|max:150',
+                'sets.*.ctm_equipment_id' => 'nullable|integer',
                 'sets.*.specimens' => 'nullable|array',
                 'sets.*.specimens.*.id' => 'required|exists:mm_qc_test_specimens,id',
                 'sets.*.specimens.*.identification_mark' => 'nullable|string|max:100',
@@ -346,9 +387,14 @@ class QCTestExecutionController extends Controller
             'photos.*' => 'nullable|image|max:10240',
             'concrete_specimens' => 'nullable|array|min:1|max:30',
             'concrete_specimens.*.ident_mark' => 'nullable|string|max:100',
-            'concrete_specimens.*.weight_kg' => 'required_with:concrete_specimens|numeric|min:0.01',
-            'concrete_specimens.*.load_kn' => 'required_with:concrete_specimens|numeric|min:0.01',
+            // Values may be left empty only for cubes excluded as damaged / discarded (checked below).
+            'concrete_specimens.*.weight_kg' => 'nullable|numeric|min:0.01',
+            'concrete_specimens.*.load_kn' => 'nullable|numeric|min:0.01',
             'concrete_specimens.*.failure_type' => 'nullable|string|max:50',
+            'concrete_specimens.*.measured_length_mm' => 'nullable|numeric|between:10,1000',
+            'concrete_specimens.*.measured_width_mm' => 'nullable|numeric|between:10,1000',
+            'concrete_specimens.*.measured_height_mm' => 'nullable|numeric|between:10,1000',
+            'ctm_equipment_id' => 'nullable|integer',
             'avg_strength' => 'nullable|numeric',
             'overall_status' => 'nullable|string|in:pass,fail,pending,hold,retest,Pass,Fail,Pending,Hold,Retest,PASS,FAIL,PENDING,HOLD,RETEST',
         ]);
@@ -375,7 +421,32 @@ class QCTestExecutionController extends Controller
                 if ($testingDate->lt($castingDate)) {
                     throw ValidationException::withMessages(['test_date' => 'Testing date cannot be before casting date.']);
                 }
-                
+
+                // Hardened testing: cubes marked damaged / discarded on the curing board (rows by position).
+                $existingSet = $test->sets()->where('set_number', 1)->with('specimens')->first();
+                $storedByIndex = $existingSet ? $existingSet->specimens->keyBy('set_specimen_index') : collect();
+                $isExcluded = fn (int $idx) => (bool) $storedByIndex->get($idx + 1)?->excluded_from_result;
+                foreach ($specimens as $idx => $spec) {
+                    if (!$isExcluded($idx) && !(($spec['weight_kg'] ?? null) > 0 && ($spec['load_kn'] ?? null) > 0)) {
+                        throw ValidationException::withMessages([
+                            "concrete_specimens.{$idx}.load_kn" => 'Enter weight in kg and failure load in kN for every specimen that is not excluded.',
+                        ]);
+                    }
+                }
+
+                // Hardened testing: the testing machine, when chosen, must be calibrated on the testing date.
+                $ctmEquipment = null;
+                $ctmCalibration = null;
+                if (!empty($validated['ctm_equipment_id'])) {
+                    $ctmEquipment = \App\Models\QC\QcLabEquipment::find($validated['ctm_equipment_id']);
+                    if (!$ctmEquipment) {
+                        throw ValidationException::withMessages(['ctm_equipment_id' => 'Select a valid compression testing machine.']);
+                    }
+                    $ctmCalibration = app(\App\Services\QC\EquipmentCalibrationGuard::class)->assertUsable(
+                        $ctmEquipment, $testingDate, \App\Models\QC\QcLabEquipment::TYPE_CTM, (int) $test->plant_id
+                    );
+                }
+
                 // Locate or create the concrete test parameter
                 $ageLabel = $test->age_days ? "{$test->age_days} Days Compressive Strength" : "Compressive Strength";
                 $param = null;
@@ -415,10 +486,11 @@ class QCTestExecutionController extends Controller
                 foreach ($specimens as $idx => $spec) {
                     $calculated = $calculator->observation($spec, $dimensions);
                     $strength = $calculated['strength_mpa'];
-                    if ($strength !== null) {
+                    $excluded = $isExcluded($idx);
+                    if ($strength !== null && !$excluded) {
                         $strengthValues[] = $strength;
                     }
-                    
+
                     $meta = [
                         'ident_mark' => $spec['ident_mark'] ?? ('Specimen #' . ($idx + 1)),
                         'weight_kg' => $calculated['weight_kg'] !== null ? number_format($calculated['weight_kg'], 2, '.', '') : null,
@@ -427,6 +499,10 @@ class QCTestExecutionController extends Controller
                         'failure_type' => $spec['failure_type'] ?? 'Normal',
                         'strength_mpa' => $strength !== null ? number_format($strength, 2, '.', '') : null,
                     ];
+                    if ($excluded) {
+                        $meta['excluded'] = true;
+                        $strength = null;
+                    }
 
                     QcTestMeasurement::create([
                         'qc_test_id' => $test->id,
@@ -462,24 +538,52 @@ class QCTestExecutionController extends Controller
 
                 $overallStatus = $hasOutlier ? 'retest' : ($isPass ? 'pass' : 'fail');
                 $status = $hasOutlier ? 'NONE' : ($isPass ? 'PASS' : 'FAIL');
+                $setStatus = $overallStatus;
+
+                // Hardened testing: too few valid cubes after exclusions -> set incomplete, test retest.
+                $excludedCount = collect(array_keys($specimens))->filter($isExcluded)->count();
+                $minValid = min((int) config('qc_hardened.conformity.min_valid_specimens', 2), count($specimens));
+                if ($excludedCount > 0 && count($strengthValues) < max(1, $minValid)) {
+                    $overallStatus = 'retest';
+                    $status = 'NONE';
+                    $setStatus = 'incomplete';
+                    $avgStrength = 0;
+                }
 
                 $set = $test->sets()->firstOrCreate(['set_number' => 1], ['status' => 'pending']);
                 $set->fill([
                     'casting_date' => $castingDate, 'testing_date' => $testingDate,
                     'place_of_casting' => $test->sample->source_location,
                     'age_days' => (int) $castingDate->diffInDays($testingDate),
-                    'average_strength' => round($avgStrength, 2), 'status' => $overallStatus,
+                    'average_strength' => $setStatus === 'incomplete' ? null : round($avgStrength, 2), 'status' => $setStatus,
+                    'error_reason' => $setStatus === 'incomplete'
+                        ? 'Only '.count($strengthValues)." valid specimen(s) remain after damaged or discarded cubes; at least {$minValid} are required."
+                        : ($hasOutlier ? 'Specimen strength differs from the set average by more than 15%.' : null),
                     'target_strength' => $test->target_strength, 'min_strength' => $test->min_strength,
-                ])->save();
+                ]);
+                if ($ctmEquipment) {
+                    $set->ctm_equipment_id = $ctmEquipment->id;
+                    $set->ctm_calibration_ref = $ctmCalibration->reference();
+                }
+                $set->save();
+                app(\App\Services\QC\ConformityEvaluationService::class)->queueForSet($set);
+                app(\App\Services\QC\NonConformanceService::class)->queueForSet($set);
+                $lifecycle = app(\App\Services\QC\SpecimenLifecycleService::class);
                 foreach ($specimens as $idx => $spec) {
-                    $set->specimens()->updateOrCreate(['set_specimen_index' => $idx + 1], [
+                    if ($isExcluded($idx)) {
+                        // Damaged / discarded cubes keep their custody record untouched.
+                        continue;
+                    }
+                    $specimen = $set->specimens()->updateOrCreate(['set_specimen_index' => $idx + 1], [
                         ...$calculator->observation($spec, $dimensions),
                         'qc_test_id' => $test->id, 'specimen_index' => $idx + 1,
                         'identification_mark' => $spec['ident_mark'] ?? (string) ($idx + 1),
                         'failure_type' => $spec['failure_type'] ?? 'Normal', 'status' => 'completed',
                     ]);
+                    $lifecycle->markTested($specimen, $testingDate, $ctmEquipment?->name ?? $set->ctmEquipment?->name);
                 }
-                $set->specimens()->where('set_specimen_index', '>', count($specimens))->delete();
+                // Coded (registered) cubes carry custody history and are never deleted from here.
+                $set->specimens()->where('set_specimen_index', '>', count($specimens))->whereNull('specimen_code')->delete();
 
                 if ($param) {
                     QcTestResult::create([
@@ -494,6 +598,8 @@ class QCTestExecutionController extends Controller
                             'min_strength' => $test->min_strength,
                             'unit' => $test->unit ?: 'MPa',
                             'specimens_count' => count($specimens),
+                            'excluded_specimens' => $excludedCount,
+                            'ctm_calibration' => $set->ctm_calibration_ref,
                             'avg_strength' => round($avgStrength, 2),
                             'has_outlier' => $hasOutlier,
                             'standard_reference' => $test->testType?->standard_reference ?: 'IS 516 / IS 456',
@@ -704,6 +810,12 @@ class QCTestExecutionController extends Controller
                     'status' => $status,
                     'criteria_snapshot' => $snapshot,
                 ]);
+            }
+
+            // Hardened tests (core, flexural, UPV, rebound, RCPT): grade-dependent limits and quality grades.
+            $hardenedFailed = app(\App\Services\QC\Hardened\HardenedResultService::class)->apply($test, $parameters, $parameterValuesMap);
+            if ($hardenedFailed === true) {
+                $hasFailure = true;
             }
 
             $test->overall_status = $hasFailure ? 'fail' : ($hasEvaluated ? 'pass' : 'pass');

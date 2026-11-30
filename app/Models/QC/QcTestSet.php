@@ -22,10 +22,13 @@ class QcTestSet extends Model
         'place_of_casting',
         'scheduled_testing_date',
         'testing_date',
+        'ctm_equipment_id',
+        'ctm_calibration_ref',
         'target_strength',
         'min_strength',
         'average_strength',
         'status',
+        'conformity_status',
         'error_reason',
         'client_sign_name',
         'client_signed_at',
@@ -65,6 +68,21 @@ class QcTestSet extends Model
     public function measurements()
     {
         return $this->hasMany(QcTestMeasurement::class, 'qc_test_set_id');
+    }
+
+    public function ctmEquipment()
+    {
+        return $this->belongsTo(QcLabEquipment::class, 'ctm_equipment_id');
+    }
+
+    public function conformityItem()
+    {
+        return $this->hasOne(QcConformityGroupItem::class, 'qc_test_set_id');
+    }
+
+    public function nonConformances()
+    {
+        return $this->hasMany(QcNonConformance::class, 'qc_test_set_id');
     }
 
     /**

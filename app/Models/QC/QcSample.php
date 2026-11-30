@@ -25,15 +25,24 @@ class QcSample extends Model
         'sample_date',
         'material_id',
         'concrete_grade_id',
+        'mix_design_id',
         'supplier_id',
         'customer_id',
         'inward_id',
         'batch_id',
         'dispatch_id',
+        'non_conformance_id',
         'truck_no',
         'site_name',
         'source_location',
+        'sample_origin',
+        'pour_quantity_m3',
+        'structure_element',
         'slump_mm',
+        'specified_slump_mm',
+        'fresh_density_kg_m3',
+        'air_content_pct',
+        'air_entrained',
         'concrete_temp_c',
         'ambient_temp_c',
         'specimen_size',
@@ -41,6 +50,7 @@ class QcSample extends Model
         'curing_tank_id',
         'sample_quantity',
         'sampled_by',
+        'cast_by_personnel_id',
         'tested_by',
         'status',
         'remarks',
@@ -55,6 +65,11 @@ class QcSample extends Model
         'concrete_temp_c' => 'float',
         'ambient_temp_c' => 'float',
         'specimen_count' => 'integer',
+        'pour_quantity_m3' => 'decimal:2',
+        'specified_slump_mm' => 'float',
+        'fresh_density_kg_m3' => 'float',
+        'air_content_pct' => 'float',
+        'air_entrained' => 'boolean',
     ];
 
     public function scheduledTestDate(int $age): string
@@ -119,5 +134,23 @@ class QcSample extends Model
     public function tests()
     {
         return $this->hasMany(QcTest::class, 'sample_id');
+    }
+
+    public function mixDesign()
+    {
+        return $this->belongsTo(\App\Models\MixDesign::class, 'mix_design_id');
+    }
+
+    public function castBy()
+    {
+        return $this->belongsTo(\App\Models\Personnel::class, 'cast_by_personnel_id');
+    }
+
+    /**
+     * NCR this sample was created to investigate (in-situ core / rebound / UPV samples).
+     */
+    public function nonConformance()
+    {
+        return $this->belongsTo(QcNonConformance::class, 'non_conformance_id');
     }
 }

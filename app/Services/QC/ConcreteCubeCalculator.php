@@ -13,6 +13,12 @@ class ConcreteCubeCalculator
 {
     public function supports(QcTest $test): bool
     {
+        // Hardened testing: a declared family decides (core, flexural, UPV ... are not cube tests).
+        $family = $test->testType?->test_family;
+        if ($family !== null && $family !== '') {
+            return $family === 'cube_compressive';
+        }
+
         $name = strtolower(($test->testType?->name ?? '').' '.($test->testType?->code ?? ''));
         return !preg_match('/flexur|slump|tensile|beam|cement|aggregate/', $name)
             && ($test->testType?->category === 'Concrete' || str_contains($name, 'cube') || str_contains($name, 'compressive'));
@@ -41,11 +47,25 @@ class ConcreteCubeCalculator
     {
         $weight = isset($input['weight_kg']) && $input['weight_kg'] !== '' ? round((float) $input['weight_kg'], 2) : null;
         $load = isset($input['load_kn']) && $input['load_kn'] !== '' ? round((float) $input['load_kn'], 2) : null;
+
+        // Hardened testing: measured specimen size (IS 516) replaces the nominal size when given.
+        $measured = fn (string $key) => isset($input[$key]) && $input[$key] !== '' && (float) $input[$key] > 0 ? round((float) $input[$key], 2) : null;
+        $length = $measured('measured_length_mm');
+        $width = $measured('measured_width_mm');
+        $height = $measured('measured_height_mm');
+        $area = $length && $width ? $length * $width : $dimensions['area_mm2'];
+        $volume = $length && $width
+            ? $length * $width * ($height ?: $dimensions['height_mm']) / 1_000_000_000
+            : $dimensions['volume_m3'];
+
         return [
             'weight_kg' => $weight, 'load_kn' => $load,
-            'cross_sectional_area' => $dimensions['area_mm2'],
-            'density_kg_m3' => $weight !== null ? round($weight / $dimensions['volume_m3'], 2) : null,
-            'strength_mpa' => $load !== null ? round($load * 1000 / $dimensions['area_mm2'], 2) : null,
+            'cross_sectional_area' => $area,
+            'density_kg_m3' => $weight !== null ? round($weight / $volume, 2) : null,
+            'strength_mpa' => $load !== null ? round($load * 1000 / $area, 2) : null,
+            'measured_length_mm' => $length,
+            'measured_width_mm' => $width,
+            'measured_height_mm' => $height,
         ];
     }
 

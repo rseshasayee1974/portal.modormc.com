@@ -1129,11 +1129,13 @@ const submit = () => {
                                 <td class="py-3 px-4 text-right">
                                     <div class="inline-flex items-center gap-1">
                                         <button type="button" @click="openEditParameter(idx)"
-                                            class="px-2 py-1 text-xs font-semibold rounded-lg text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition-colors cursor-pointer">
+                                            class="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-semibold rounded-lg text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition-colors cursor-pointer">
+                                            <i class="pi pi-pencil text-[11px]" aria-hidden="true"></i>
                                             Edit
                                         </button>
                                         <button type="button" @click="deleteParameter(idx)"
-                                            class="px-2 py-1 text-xs font-semibold rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer">
+                                            class="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-semibold rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer">
+                                            <i class="pi pi-trash text-[11px]" aria-hidden="true"></i>
                                             Delete
                                         </button>
                                     </div>

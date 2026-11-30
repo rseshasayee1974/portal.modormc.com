@@ -24,6 +24,7 @@ class QcTestType extends Model
         'calculation_type',
         'custom_calculator_class',
         'layout_type',
+        'test_family',
         'specimen_count',
         'specimen_shape',
         'specimen_dimensions',

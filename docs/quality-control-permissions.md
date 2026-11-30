@@ -111,3 +111,53 @@ tests cannot be edited, deleted or marked for retest.
 The due list continues to show only pending/retest milestones matching exactly 7,
 15 or 28 days since dispatch; scheduling several ages does not show future milestones
 as due today.
+
+## Hardened concrete testing (added 2026-11-30)
+
+The hardened concrete testing process adds four permission modules. They are installed
+by `App\Services\QC\InstallHardenedQcAccess` (from migrations, and their menus from
+`MenuSeeder`) and listed in `PermissionSeeder`. When a module is first installed, every
+role that already held the source permission receives the new one, so existing users
+keep equivalent access. The system roles (SaaS owner, platform admin, super admin)
+receive all of them. Each migration rolls back only its own module and menus.
+
+| Permission | Allowed operation | Granted initially to roles holding |
+| --- | --- | --- |
+| `QC_EQUIPMENT.VIEW` | Lab Equipment page, calibration history and certificate download. | `QC_CONFIG.VIEW` |
+| `QC_EQUIPMENT.CREATE` | Add lab equipment. | `QC_CONFIG.CREATE` |
+| `QC_EQUIPMENT.UPDATE` | Edit / activate equipment, record calibrations. | `QC_CONFIG.UPDATE` |
+| `QC_EQUIPMENT.DELETE` | Delete unused equipment or an unreferenced calibration. | `QC_CONFIG.DELETE` |
+| `QC_CURING.VIEW` | Curing Board and Curing Logs. | `QC_SAMPLE.VIEW` |
+| `QC_CURING.CREATE` | Record curing tank temperature readings. | `QC_SAMPLE.CREATE` |
+| `QC_CURING.UPDATE` | Move specimens (demould, place in tank, send to lab, receive, mark damaged / discarded); remove a curing reading. | `QC_SAMPLE.UPDATE` |
+| `QC_CONFORMITY.VIEW` | IS 456 Conformity page. | `QC_TEST.VIEW` |
+| `QC_NCR.VIEW` | NCR register and detail. | `QC_TEST.VIEW` |
+| `QC_NCR.CREATE` | Raise an NCR manually. | `QC_TEST.CREATE` |
+| `QC_NCR.UPDATE` | Edit root cause / corrective / preventive action; create an in-situ investigation sample. | `QC_TEST.UPDATE` |
+| `QC_NCR.CLOSE` | Close an NCR with a decision. | `QC_TEST.APPROVE` |
+
+The `LAB_TECHNICIAN` seeded role also receives `QC_CURING.*`, `QC_EQUIPMENT.VIEW`,
+`QC_CONFORMITY.VIEW` and `QC_NCR.VIEW`; `QUALITY_MANAGER` receives all `QC*` permissions.
+
+### Existing permissions reused
+
+| Page / action | Permission |
+| --- | --- |
+| Testing Due Board | `QC_TEST.VIEW` (Enter results needs `QC_TEST.UPDATE`) |
+| Sampling requirement (IS 456 cl 15.2.2) and cube QR labels | `QC_SAMPLE.VIEW` |
+| Hardened Concrete Reports / Excel export | `QC_REPORT.VIEW` / `QC_REPORT.EXPORT` |
+| Add hardened test types (Test Types page) | `QC_CONFIG.CREATE` |
+| Choosing a testing machine on result entry | `QC_TEST.UPDATE` (the machine must hold a valid calibration) |
+
+All hardened records are plant-scoped: a record of another plant returns HTTP 404.
+
+### Scheduled commands
+
+| Command | When (Asia/Kolkata) | Effect |
+| --- | --- | --- |
+| `qc:calibration-reminders` | daily 07:30 | Dashboard alert per instrument whose calibration is due within 15 days, expired or missing. |
+| `qc:overdue-ncr` | daily 07:45 | NCR for each set pending more than 2 and at most 30 days past due. |
+| `qc:hardened-digest` | daily 08:00 | One dashboard alert per plant summarising due / overdue sets, demoulding, curing tanks and open NCRs. |
+
+One-off commands: `qc:conformity-rebuild [--plant=]` rebuilds IS 456 groups from existing
+results; `qc:install-hardened-tests [--plant=]` creates the additional hardened test types.

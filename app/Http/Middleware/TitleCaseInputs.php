@@ -156,6 +156,14 @@ class TitleCaseInputs
         'message',
         'scope',
         'retest_reason',
+        // QC lab equipment: engineering units are case-sensitive (kN, MPa).
+        'capacity_unit',
+        // QC sample origin is an enum (plant / site / in_situ).
+        'sample_origin',
+        // QC non-conformance (CAPA) free-text sentences.
+        'root_cause',
+        'corrective_action',
+        'preventive_action',
     ];
 
     /**

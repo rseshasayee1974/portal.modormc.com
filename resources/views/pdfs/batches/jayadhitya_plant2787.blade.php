@@ -19,7 +19,7 @@ Created: 2026-11-02 16:46:39 Asia/Calcutta (UTC+05:30)
     $right = [['Ordered Quantity', $order?->total_qty, 'M3'], ['Production Quantity', $materialsDisplay['productionQty'] ?? $batch->batch_size, 'M3'],
         ['Adj/Manual Quantity', null, 'M3'], ['With This Load', $report['with_this_load'], 'M3'],
         ['Mixer Capacity', $plant?->mixer_capacity, 'M3'],
-        ['Batch Size', $materialsDisplay['runSize'] ?? ($report['inferred_runs'] ? null : $report['run_size']), 'M3'],
+        ['Batch Size', $report['run_size'], 'M3'],
         ['Net Wt From W.Bridge', $dispatch?->net_weight, 'Kg']];
 
 @endphp

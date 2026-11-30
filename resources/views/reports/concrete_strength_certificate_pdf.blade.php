@@ -77,7 +77,7 @@ Created: 2026-10-15 16:44:52 Asia/Calcutta (UTC+05:30)
         <tbody>
         @foreach ($specimens as $index => $specimen)
             <tr>
-                <td>{{ $specimen->identification_mark ?: $specimen->specimen_index }}</td>
+                <td>{{ $specimen->identification_mark ?: $specimen->specimen_index }}@if (!empty($specimen->specimen_code))<br><span class="muted">{{ $specimen->specimen_code }}</span>@endif</td>
                 <td>{{ $date($set->testing_date) }}</td><td>{{ $set->age_days }}</td>
                 <td>{{ $number($specimen->weight_kg, 3) }}</td>
                 <td>{{ $number($specimen->density_kg_m3 ?? ((float) $specimen->weight_kg / $dimensions['volume_m3']), 0) }}</td>
@@ -92,6 +92,21 @@ Created: 2026-10-15 16:44:52 Asia/Calcutta (UTC+05:30)
         @endforeach
         </tbody>
     </table>
+    @php $excludedCubes = $set->excluded_specimens ?? collect(); @endphp
+    @if ($excludedCubes->isNotEmpty() || !empty($set->ctm_calibration_ref) || !empty($set->conformity_status))
+        <p class="muted calculation-note">
+            @if ($excludedCubes->isNotEmpty())
+                <strong>Excluded specimens:</strong>
+                @foreach ($excludedCubes as $cube){{ $cube->specimen_code ?: $cube->identification_mark }} ({{ $cube->exclusion_reason ?: 'damaged / discarded' }})@if (!$loop->last), @endif @endforeach.
+            @endif
+            @if (!empty($set->ctm_calibration_ref))
+                <strong>Testing machine:</strong> {{ $set->ctm_name ? $set->ctm_name.', ' : '' }}calibration {{ $set->ctm_calibration_ref }}.
+            @endif
+            @if (in_array($set->conformity_status ?? null, ['pass', 'fail', 'pending'], true))
+                <strong>IS 456 conformity:</strong> {{ ['pass' => 'group conforms', 'fail' => 'group does not conform', 'pending' => 'group still collecting results'][$set->conformity_status] }}.
+            @endif
+        </p>
+    @endif
     <p class="muted calculation-note">Average = sum of all {{ $set->specimens->count() }} specimen strengths / {{ $set->specimens->count() }}.
         Target achieved = average / required strength x 100.
         Required strength uses the configured benchmark, or grade strength x age reference when no benchmark is configured (7 days: 67%, 14 days: 90%, 28 days: 100%).</p>

@@ -22,6 +22,8 @@ class ConcreteGrade extends Model
         
         'sand_ratio',
         'aggregate_ratio',
+        'characteristic_strength_mpa',
+        'assumed_sd_mpa',
         'is_system',
         'status',
         'created_by',
@@ -35,6 +37,8 @@ class ConcreteGrade extends Model
         'cement_ratio' => 'decimal:2',
         'sand_ratio' => 'decimal:2',
         'aggregate_ratio' => 'decimal:2',
+        'characteristic_strength_mpa' => 'decimal:2',
+        'assumed_sd_mpa' => 'decimal:2',
     ];
 
 

@@ -31,6 +31,7 @@ export default {
             ? Number(Math.max(0, actualPerRun * volume / firstVolume).toFixed(3)) : 0);
         const groups = new Map<number, number[]>();
         for (const [index, baseline] of runs.entries()) {
+            if (volumes[index] < firstVolume) continue;
             if (!groups.has(baseline)) groups.set(baseline, []);
             groups.get(baseline)!.push(index);
         }

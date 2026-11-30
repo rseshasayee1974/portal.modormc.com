@@ -78,7 +78,7 @@
                 @php $spec = $specs->get($i); @endphp
                 <tr>
                     <td>{{ ++$serial }}</td>
-                    <td>{{ $spec?->identification_mark }}</td>
+                    <td>{{ $spec?->identification_mark }}@if (!empty($spec?->specimen_code))<br><span style="font-size: 7px;">{{ $spec->specimen_code }}</span>@endif</td>
                     <td>{{ $spec ? $formatDate($set?->casting_date) : '' }}</td>
                     <td>{{ $spec ? $set?->place_of_casting : '' }}</td>
                     <td>{{ $spec ? $formatDate($set?->testing_date) : '' }}</td>
