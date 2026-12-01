@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { useForm } from '@/Composables/useForm';
+import { useForm } from '@inertiajs/vue3';
 import BaseSelect from '@/Components/Base/BaseSelect.vue';
 import BaseInput from '@/Components/Base/BaseInput.vue';
 import ToggleSwitch from 'primevue/toggleswitch';
@@ -119,76 +119,76 @@ const submit = () => {
 <template>
     <div class="grid grid-cols-1 md:grid-cols-5 gap-4 mt-4 max-w-6xl">
         <div class="field-group">
-            <BaseInput v-model="form.title" label="Product Name" required :error="form.errorFor('title')"
+            <BaseInput v-model="form.title" label="Product Name" required :error="form.errors.title"
                 :disabled="!can('PRODUCT.update')" />
         </div>
         <div class="field-group">
-            <BaseInput v-model="form.alias" label="Alias" :error="form.errorFor('alias')" />
+            <BaseInput v-model="form.alias" label="Alias" :error="form.errors.alias" />
         </div>
         <div class="field-group">
             <label class="field-label">Category</label>
             <BaseSelect v-model="form.category_id" :options="categoryOptions" optionLabel="label" optionValue="value"
-                filter :class="{ 'p-invalid': form.errorFor('category_id') }" :disabled="!can('PRODUCT.update')" />
-            <small v-if="form.errorFor('category_id')" class="field-error">{{ form.errorFor('category_id') }}</small>
+                filter :class="{ 'p-invalid': form.errors.category_id }" :disabled="!can('PRODUCT.update')" />
+            <small v-if="form.errors.category_id" class="field-error">{{ form.errors.category_id }}</small>
         </div>
         <div class="field-group">
             <label class="field-label">Unit</label>
             <BaseSelect v-model="form.unit_id" :options="unitOptions" optionLabel="label" optionValue="value"
-                :class="{ 'p-invalid': form.errorFor('unit_id') }" :disabled="!can('PRODUCT.update')" />
-            <small v-if="form.errorFor('unit_id')" class="field-error">{{ form.errorFor('unit_id') }}</small>
+                :class="{ 'p-invalid': form.errors.unit_id }" :disabled="!can('PRODUCT.update')" />
+            <small v-if="form.errors.unit_id" class="field-error">{{ form.errors.unit_id }}</small>
         </div>
         <div class="field-group">
             <BaseInput v-model="form.purchase_price" label="Purchase Price" required type="number"
-                :error="form.errorFor('purchase_price')" :disabled="!can('PRODUCT.update')" />
+                :error="form.errors.purchase_price" :disabled="!can('PRODUCT.update')" />
         </div>
         <div class="field-group">
             <BaseInput v-model="form.sales_price" label="Sale Price" required type="number"
-                :error="form.errorFor('sales_price')" :disabled="!can('PRODUCT.update')" />
+                :error="form.errors.sales_price" :disabled="!can('PRODUCT.update')" />
         </div>
         <div class="field-group">
             <label class="field-label">Product Type</label>
             <BaseSelect v-model="form.product_type" :options="productTypeOptions" optionLabel="label"
-                optionValue="value" :class="{ 'p-invalid': form.errorFor('product_type') }"
+                optionValue="value" :class="{ 'p-invalid': form.errors.product_type }"
                 :disabled="!can('PRODUCT.update')" />
-            <small v-if="form.errorFor('product_type')" class="field-error">{{ form.errorFor('product_type') }}</small>
+            <small v-if="form.errors.product_type" class="field-error">{{ form.errors.product_type }}</small>
         </div>
         <div class="field-group">
-            <BaseInput v-model="form.hsn_code" label="HSN Code" :error="form.errorFor('hsn_code')"
+            <BaseInput v-model="form.hsn_code" label="HSN Code" :error="form.errors.hsn_code"
                 :disabled="!can('PRODUCT.update')" />
         </div>
         <div class="field-group">
-            <BaseInput v-model="form.material_code" label="Material Code" :error="form.errorFor('material_code')"
+            <BaseInput v-model="form.material_code" label="Material Code" :error="form.errors.material_code"
                 :disabled="!can('PRODUCT.update')" />
         </div>
         <div class="field-group">
             <label class="field-label">Purchase Tax</label>
             <BaseSelect v-model="form.purchase_tax_id" :options="purchaseTaxOptions" optionLabel="label"
-                optionValue="value" filter :class="{ 'p-invalid': form.errorFor('purchase_tax_id') }"
+                optionValue="value" filter :class="{ 'p-invalid': form.errors.purchase_tax_id }"
                 :disabled="!can('PRODUCT.update')" />
-            <small v-if="form.errorFor('purchase_tax_id')" class="field-error">{{ form.errorFor('purchase_tax_id')
+            <small v-if="form.errors.purchase_tax_id" class="field-error">{{ form.errors.purchase_tax_id
                 }}</small>
         </div>
         <div class="field-group">
             <label class="field-label">Sales Tax</label>
             <BaseSelect v-model="form.sale_tax_id" :options="salesTaxOptions" optionLabel="label" optionValue="value"
-                filter :class="{ 'p-invalid': form.errorFor('sale_tax_id') }" :disabled="!can('PRODUCT.update')" />
-            <small v-if="form.errorFor('sale_tax_id')" class="field-error">{{ form.errorFor('sale_tax_id') }}</small>
+                filter :class="{ 'p-invalid': form.errors.sale_tax_id }" :disabled="!can('PRODUCT.update')" />
+            <small v-if="form.errors.sale_tax_id" class="field-error">{{ form.errors.sale_tax_id }}</small>
         </div>
         <div class="field-group">
             <BaseInput v-model="form.stock_alert" label="Stock Alert Qty" type="number"
-                :error="form.errorFor('stock_alert')" :disabled="!can('PRODUCT.update')" />
+                :error="form.errors.stock_alert" :disabled="!can('PRODUCT.update')" />
         </div>
         <div class="field-group">
             <BaseInput v-model="form.conversion_quantity" label="Conversion Qty" type="number"
-                :error="form.errorFor('conversion_quantity')" :disabled="!can('PRODUCT.update')" />
+                :error="form.errors.conversion_quantity" :disabled="!can('PRODUCT.update')" />
         </div>
         <div v-if="!form.is_service && form.unit_id && product.can_initialize_opening && product.can_update && can('PRODUCT.update')" class="field-group">
             <BaseInput v-model="form.opening_quantity" label="Opening Quantity" type="number" min="0" step="0.01"
-                :error="form.errorFor('opening_quantity')" />
+                :error="form.errors.opening_quantity" />
         </div>
         <div class="field-group">
             <BaseInput v-model="form.moisture" label="Moisture (%)" type="number" min="0" max="100" step="0.001"
-                :error="form.errorFor('moisture')" :disabled="!can('PRODUCT.update')" />
+                :error="form.errors.moisture" :disabled="!can('PRODUCT.update')" />
         </div>
     </div>
     <div class="expansion-actions">
