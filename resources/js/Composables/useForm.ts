@@ -1,4 +1,4 @@
-import { computed, unref, type Ref } from 'vue';
+import { computed } from 'vue';
 import { useForm as useInertiaForm } from '@inertiajs/vue3';
 
 type Errors = Record<string, string | string[]>;
@@ -30,12 +30,10 @@ export function useForm<TForm extends Record<string, any>>(initial: TForm) {
 
     const isSubmitting = computed(() => Boolean(form.processing));
 
-    return {
-        ...form,
-        errors,
+    return Object.assign(form, {
         errorFor,
         setApiErrors,
         isSubmitting,
-    };
+    });
 }
 

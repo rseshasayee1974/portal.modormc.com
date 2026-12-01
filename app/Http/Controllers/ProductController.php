@@ -103,21 +103,9 @@ class ProductController extends Controller
 
         $plantId = session('active_plant_id');
         $plant = \App\Models\Plant::findOrFail($plantId);
-       // 1. Safe Early Check (Fixed potential fatal crash & scoped to active plant)
-    if ($request->filled('title')) {
-        $normalizedTitle = mb_strtoupper(trim((string) $request->input('title')), 'UTF-8');
-        $existingProduct = Product::where('title', $normalizedTitle)
-            ->where('plant_id', $plantId)
-            ->first();
-
-        if ($existingProduct) {
-            throw \Illuminate\Validation\ValidationException::withMessages([
-                'title' => 'Product already exists.'
-            ]);
-        }
-    }
+        $this->normalizeProductTitle($request);
         $validated = $request->validate([
-            'title' => 'required|string|max:255|unique:mm_products,title,NULL,id,plant_id,' . $plantId,
+            'title' => ['bail', 'required', 'string', 'max:255', Rule::unique('mm_products', 'title')->where('plant_id', $plantId)->withoutTrashed()],
             'code' => 'nullable|string|max:255',
             'alias' => 'nullable|string|max:255',
             'category_id' => 'nullable|exists:mm_product_categories,id',
@@ -136,8 +124,10 @@ class ProductController extends Controller
             'moisture' => 'nullable|numeric|between:0,100|decimal:0,3',
             'opening_quantity' => self::OPENING_RULE,
             'conversion_quantity' => 'nullable|numeric|min:0',
+        ], [
+            'title.required' => 'Enter a product name.',
+            'title.unique' => 'Product already exists.',
         ]);
-        $validated['title'] = mb_strtoupper(trim($validated['title']), 'UTF-8');
 
         DB::transaction(function () use ($validated, $plantId, $plant) {
             $opening = $validated['opening_quantity'] ?? null;
@@ -152,6 +142,14 @@ class ProductController extends Controller
     }
 
 
+    private function normalizeProductTitle(Request $request): void
+    {
+        $title = $request->input('title');
+        if (is_string($title)) {
+            $request->merge(['title' => mb_strtoupper(trim($title), 'UTF-8')]);
+        }
+    }
+
 public function update(Request $request, Product $product)
 {
     $this->authorizeModule('edit');
@@ -159,6 +157,7 @@ public function update(Request $request, Product $product)
     $plantId = session('active_plant_id');
 
     // 1. Validation Rules
+    $this->normalizeProductTitle($request);
     $validated = $request->validate([
         'title' => [
             'required',
@@ -166,7 +165,7 @@ public function update(Request $request, Product $product)
             'max:255',
             Rule::unique('mm_products', 'title')
                 ->ignore($product->id)
-                ->where('plant_id', $plantId),
+                ->where('plant_id', $plantId)->withoutTrashed(),
         ],
         'code'                => 'nullable|string|max:255',
         'category_id'         => 'nullable|exists:mm_product_categories,id',
@@ -187,7 +186,6 @@ public function update(Request $request, Product $product)
         'opening_quantity' => self::OPENING_RULE,
         'conversion_quantity' => 'nullable|numeric|min:0',
     ]);
-    $validated['title'] = mb_strtoupper(trim($validated['title']), 'UTF-8');
 
     // 2. Check for Restricted Fields when Active Mix Design/Batch exists
     if ($product->isRestrictedFromModification()) {

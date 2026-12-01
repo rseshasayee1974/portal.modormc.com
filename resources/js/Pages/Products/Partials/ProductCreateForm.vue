@@ -76,6 +76,12 @@ const toggle = () => {
 };
 
 const submit = () => {
+    form.title = form.title.trim();
+    if (!form.title) {
+        form.setError('title', 'Enter a product name.');
+        return;
+    }
+    form.clearErrors('title');
     if (form.is_service || !form.unit_id) form.opening_quantity = null;
     form.post(route('products.store'), {
         preserveScroll: true,
