@@ -1,5 +1,7 @@
 *.log
 *.sql
+!/database/sql/2026_11_30_hardened_concrete_testing.sql
+!/database/sql/2026_11_30_hardened_concrete_testing_menus.sql
 !/database/sql/2026_10_06_whatsapp_messages.sql
 database_dump.sql
 .DS_Store
@@ -37,6 +39,7 @@ tests/
 !/tests/Unit/JayadhityaPlant2787DriverTest.php
 !/tests/Feature/
 /tests/Feature/*
+!/tests/Feature/QC/
 !/tests/Feature/EinvoiceAuthTest.php
 !/tests/Feature/SalesOrderEmailTest.php
 !/tests/Feature/OverallReportDispatchTest.php

@@ -20,7 +20,8 @@ class ReboundCalculator implements HardenedCalculator
         if ($average === null) {
             return [];
         }
-        $band = collect(config('qc_hardened.rebound_grading'))->sortByDesc('min')->first(fn ($b) => $average + 1e-9 >= (float) $b['min']);
+        $band = collect(config('qc_hardened.rebound_grading'))->sortByDesc('min')->first(fn ($b) =>
+            !empty($b['exclusive']) ? $average > $b['min'] : $average >= $b['min']);
 
         return [
             'AVG_R' => [

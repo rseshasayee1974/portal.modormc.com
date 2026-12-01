@@ -60,6 +60,7 @@ class QcSample extends Model
     ];
 
     protected $casts = [
+        'criteria_snapshot' => 'array',
         'sample_date' => 'datetime',
         'slump_mm' => 'float',
         'concrete_temp_c' => 'float',
@@ -71,6 +72,15 @@ class QcSample extends Model
         'air_content_pct' => 'float',
         'air_entrained' => 'boolean',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $sample) {
+            if (!$sample->exists || $sample->isDirty(['slump_mm', 'specified_slump_mm', 'concrete_temp_c', 'fresh_density_kg_m3', 'air_content_pct', 'air_entrained'])) {
+                $sample->criteria_snapshot = ['fresh_concrete' => config('qc_hardened.fresh_concrete')];
+            }
+        });
+    }
 
     public function scheduledTestDate(int $age): string
     {

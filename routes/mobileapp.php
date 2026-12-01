@@ -25,7 +25,7 @@ Route::post('/verify-otp', [MobileApiController::class, 'verifyOtp'])->middlewar
 
 // Authenticated routes
 Route::middleware(['auth:sanctum', \App\Http\Middleware\MobileAccountActive::class])->group(function () {
-    Route::apiResource('users', \App\Http\Controllers\UserController::class);
+    Route::apiResource('users', \App\Http\Controllers\UserController::class)->names('mobile.users');
     Route::get('/user', [MobileApiController::class, 'user']);
     Route::get('/dashboard', [MobileApiController::class, 'dashboard']);
     Route::get('/sales-summary', [MobileApiController::class, 'salesSummary']);

@@ -31,7 +31,7 @@ return [
         'additional_per_m3' => 50,
     ],
 
-    // Specimen identity: CB-{plant}-{yymmdd}-{sample seq}-{age}D-{n}
+    // Specimen identity: CB-{yymmdd}-{test id}-{nominal age}D-{n}
     'specimen_code_prefix' => 'CB',
 
     // Demoulding window after casting (hours).
@@ -91,7 +91,7 @@ return [
 
     // Rebound hammer quality bands by average rebound number (IS 13311 Part 2).
     'rebound_grading' => [
-        ['min' => 40, 'quality' => 'Very good hard layer'],
+        ['min' => 40, 'exclusive' => true, 'quality' => 'Very good hard layer'],
         ['min' => 30, 'quality' => 'Good layer'],
         ['min' => 20, 'quality' => 'Fair'],
         ['min' => 0.000001, 'quality' => 'Poor concrete'],
@@ -111,6 +111,9 @@ return [
         ['max_coulombs' => 4000, 'grade' => 'Moderate'],
         ['max_coulombs' => null, 'grade' => 'High'],
     ],
+
+    'permeability_max_depth_mm' => 25.0,
+    'rcpt_max_charge_c' => 2000.0,
 
     'failure_patterns' => [
         'satisfactory' => 'Satisfactory (explosive / pyramidal)',

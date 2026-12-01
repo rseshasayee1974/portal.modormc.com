@@ -34,6 +34,7 @@ class SpecimenCastingService
         $userId ??= auth()->id();
 
         return DB::transaction(function () use ($sample, $userId) {
+            $sample = QcSample::whereKey($sample->id)->lockForUpdate()->firstOrFail();
             $registered = 0;
             $tests = $sample->tests()->with(['testType', 'sample', 'config.milestones', 'sets.specimens'])->orderBy('age_days')->get();
 
@@ -82,11 +83,11 @@ class SpecimenCastingService
 
     private function register(QcSample $sample, QcTest $test, QcTestSet $set, QcTestSpecimen $specimen, ?int $userId): void
     {
-        $castAt = Carbon::parse($set->casting_date ?? $sample->sample_date ?? now());
+        $castAt = Carbon::parse($sample->sample_date ?? $set->casting_date ?? now());
 
         $specimen->forceFill([
             'specimen_code' => $this->codeFor($test, $set, $specimen, $castAt),
-            'lifecycle_status' => $specimen->lifecycle_status ?: 'cast',
+            'lifecycle_status' => $specimen->lifecycle_status ?: ($specimen->status === 'completed' ? 'tested' : 'cast'),
         ])->save();
 
         QcSpecimenEvent::create([

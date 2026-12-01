@@ -18,6 +18,7 @@ class QcSetExecutionService
     public function processExecution(QcTest $test, array $payload): QcTest
     {
         return DB::transaction(function () use ($test, $payload) {
+            $test = QcTest::whereKey($test->id)->lockForUpdate()->firstOrFail();
             $test->fill(['approval_status' => 'draft', 'reviewed_by' => null, 'reviewed_at' => null]);
             // 1. Snapshot configuration if not already locked
             if (empty($test->configuration_snapshot) && $test->config) {
@@ -97,6 +98,7 @@ class QcSetExecutionService
                     if (!$specimen) {
                         throw ValidationException::withMessages(['sets' => 'Select specimens belonging to the selected set.']);
                     }
+                    if ($specimen->excluded_from_result) continue;
 
                     $values = $calculator->observation(array_replace([
                         'weight_kg' => $specimen->weight_kg, 'load_kn' => $specimen->load_kn,
@@ -121,6 +123,9 @@ class QcSetExecutionService
                 $minValid = min((int) config('qc_hardened.conformity.min_valid_specimens', 2), $all->count());
                 $tooFew = $stored->count() < $all->count() && $stored->count() < max(1, $minValid);
                 $complete = !$tooFew && $stored->count() >= 1 && $stored->every(fn ($specimen) => $specimen->weight_kg > 0 && $specimen->load_kn > 0 && $specimen->strength_mpa !== null);
+                if ($stored->contains(fn ($specimen) => $specimen->weight_kg <= 0 || $specimen->load_kn <= 0)) {
+                    throw ValidationException::withMessages(['sets' => 'Enter weight and failure load for every valid specimen.']);
+                }
                 $testSet->average_strength = $complete ? round($stored->avg('strength_mpa'), 2) : null;
                 $testSet->status = 'pending';
                 $testSet->error_reason = null;
@@ -131,13 +136,21 @@ class QcSetExecutionService
                 if ($complete) {
                     $minimum = $testSet->min_strength ?? $testSet->target_strength;
                     $testSet->status = $minimum === null ? 'completed' : ($testSet->average_strength >= $minimum ? 'pass' : 'fail');
-                    $outlier = $stored->count() >= 3 && $stored->contains(fn ($specimen) => abs((float) $specimen->strength_mpa - (float) $testSet->average_strength) > (float) $testSet->average_strength * 0.15 + 0.000001);
+                    $outlier = $calculator->hasOutlier($stored->pluck('strength_mpa')->all());
                     if ($outlier) {
                         $testSet->status = 'retest';
-                        $testSet->error_reason = 'Specimen strength differs from the set average by more than 15%.';
+                        $testSet->error_reason = "Specimen strength differs from the set average by more than {$calculator->variationLimitPercent()}%.";
                     }
                 }
 
+                $testSet->criteria_snapshot = [
+                    'specimens_count' => $all->count(), 'excluded_specimens' => $all->count() - $stored->count(),
+                    'avg_strength' => $testSet->average_strength, 'has_outlier' => $testSet->status === 'retest',
+                    'min_valid_specimens' => $minValid, 'variation_limit_percent' => $calculator->variationLimitPercent(),
+                    'min_strength' => $testSet->min_strength ?? $testSet->target_strength,
+                    'ctm_calibration' => $testSet->ctm_calibration_ref,
+                    'standard_reference' => $test->testType?->standard_reference ?: 'IS 516 / IS 456',
+                ];
                 $testSet->save();
                 // Hardened testing: refresh IS 456 conformity / statistics once the result is committed.
                 app(ConformityEvaluationService::class)->queueForSet($testSet);

@@ -246,6 +246,7 @@ class QCTestExecutionController extends Controller
         }
 
         return Inertia::render('Quality/Tests/Execute', [
+            'variationLimitPercent' => app(\App\Services\QC\ConcreteCubeCalculator::class)->variationLimitPercent(),
             'readOnly' => $request->boolean('view'),
             'test' => $test,
             'rules' => $mergedRules,
@@ -524,17 +525,7 @@ class QCTestExecutionController extends Controller
                     $isPass = ($avgStrength >= (float)$test->target_strength);
                 }
 
-                // Check IS 516 variation limit (+/- 15%)
-                $hasOutlier = false;
-                if (count($strengthValues) >= 3 && $avgStrength > 0) {
-                    foreach ($strengthValues as $sv) {
-                        $diffPct = abs(($sv - $avgStrength) / $avgStrength) * 100;
-                        if ($diffPct > 15.0) {
-                            $hasOutlier = true;
-                            break;
-                        }
-                    }
-                }
+                $hasOutlier = $calculator->hasOutlier($strengthValues);
 
                 $overallStatus = $hasOutlier ? 'retest' : ($isPass ? 'pass' : 'fail');
                 $status = $hasOutlier ? 'NONE' : ($isPass ? 'PASS' : 'FAIL');
@@ -558,13 +549,21 @@ class QCTestExecutionController extends Controller
                     'average_strength' => $setStatus === 'incomplete' ? null : round($avgStrength, 2), 'status' => $setStatus,
                     'error_reason' => $setStatus === 'incomplete'
                         ? 'Only '.count($strengthValues)." valid specimen(s) remain after damaged or discarded cubes; at least {$minValid} are required."
-                        : ($hasOutlier ? 'Specimen strength differs from the set average by more than 15%.' : null),
+                        : ($hasOutlier ? "Specimen strength differs from the set average by more than {$calculator->variationLimitPercent()}%." : null),
                     'target_strength' => $test->target_strength, 'min_strength' => $test->min_strength,
                 ]);
                 if ($ctmEquipment) {
                     $set->ctm_equipment_id = $ctmEquipment->id;
                     $set->ctm_calibration_ref = $ctmCalibration->reference();
                 }
+                $set->criteria_snapshot = [
+                    'specimens_count' => count($specimens), 'excluded_specimens' => $excludedCount,
+                    'avg_strength' => $set->average_strength, 'has_outlier' => $hasOutlier,
+                    'min_valid_specimens' => $minValid, 'variation_limit_percent' => $calculator->variationLimitPercent(),
+                    'min_strength' => $test->min_strength ?? $test->target_strength,
+                    'ctm_calibration' => $set->ctm_calibration_ref,
+                    'standard_reference' => $test->testType?->standard_reference ?: 'IS 516 / IS 456',
+                ];
                 $set->save();
                 app(\App\Services\QC\ConformityEvaluationService::class)->queueForSet($set);
                 app(\App\Services\QC\NonConformanceService::class)->queueForSet($set);
@@ -602,6 +601,7 @@ class QCTestExecutionController extends Controller
                             'ctm_calibration' => $set->ctm_calibration_ref,
                             'avg_strength' => round($avgStrength, 2),
                             'has_outlier' => $hasOutlier,
+                            'variation_limit_percent' => $calculator->variationLimitPercent(),
                             'standard_reference' => $test->testType?->standard_reference ?: 'IS 516 / IS 456',
                         ],
                     ]);

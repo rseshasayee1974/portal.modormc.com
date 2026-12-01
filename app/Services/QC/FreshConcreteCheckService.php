@@ -23,7 +23,7 @@ class FreshConcreteCheckService
     {
         $get = fn (string $key) => is_array($sample) ? ($sample[$key] ?? null) : $sample->{$key};
         $num = fn ($v) => $v === null || $v === '' ? null : (float) $v;
-        $limits = config('qc_hardened.fresh_concrete');
+        $limits = $get('criteria_snapshot')['fresh_concrete'] ?? config('qc_hardened.fresh_concrete');
 
         $slump = $num($get('slump_mm'));
         $specified = $num($get('specified_slump_mm'));

@@ -148,7 +148,7 @@ class HardenedTestPresets
                 'parameters' => [
                     $p('Maximum Depth of Penetration', 'DEPTH_MM', 'mm', 'specimen'),
                     $calc('Average Depth of Penetration', 'AVG_DEPTH', 'mm', 'summary', 'AVG(DEPTH_MM)', 'Average of specimens', [
-                        'rule_type' => QcTestParameter::RULE_TYPE_LESS_THAN_OR_EQUAL, 'max_value' => 25.0,
+                        'rule_type' => QcTestParameter::RULE_TYPE_LESS_THAN_OR_EQUAL, 'max_value' => config('qc_hardened.permeability_max_depth_mm'),
                     ]),
                 ],
             ],
@@ -166,7 +166,7 @@ class HardenedTestPresets
                 'parameters' => [
                     $p('Charge Passed', 'CHARGE_C', 'C', 'specimen'),
                     $calc('Average Charge Passed', 'AVG_CHARGE', 'C', 'summary', 'AVG(CHARGE_C)', 'Average of specimens', [
-                        'rule_type' => QcTestParameter::RULE_TYPE_LESS_THAN_OR_EQUAL, 'max_value' => 2000.0,
+                        'rule_type' => QcTestParameter::RULE_TYPE_LESS_THAN_OR_EQUAL, 'max_value' => config('qc_hardened.rcpt_max_charge_c'),
                     ]),
                 ],
             ],

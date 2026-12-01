@@ -53,20 +53,19 @@ class SpecimenLifecycleService
         $userId ??= auth()->id();
         $eventAt = Carbon::parse($meta['event_at'] ?? now());
 
-        if ($eventAt->isAfter(now()->addMinutes(5))) {
+        if ($eventAt->isAfter(now())) {
             throw ValidationException::withMessages(['event_at' => 'The time cannot be in the future.']);
         }
 
         return DB::transaction(function () use ($specimenIds, $event, $plantId, $meta, $userId, $eventAt, $allowedFrom, $resulting) {
-            $specimens = QcTestSpecimen::with(['set', 'test:id,plant_id'])
+            $specimens = QcTestSpecimen::with(['set', 'events' => fn ($query) => $query->where('event', 'cast')])
+                ->whereHas('test', fn ($query) => $query->where('plant_id', $plantId))
                 ->whereIn('id', array_unique(array_map('intval', $specimenIds)))
+                ->orderBy('id')
                 ->lockForUpdate()
                 ->get();
 
-            if ($specimens->count() !== count(array_unique($specimenIds))
-                || $specimens->contains(fn ($s) => (int) $s->test?->plant_id !== $plantId)) {
-                throw ValidationException::withMessages(['specimen_ids' => 'Select specimens belonging to the active plant.']);
-            }
+            abort_unless($specimens->count() === count(array_unique($specimenIds)), 404);
 
             $blocked = $specimens->filter(fn ($s) => !in_array($this->statusOf($s), $allowedFrom, true));
             if ($blocked->isNotEmpty()) {
@@ -84,8 +83,8 @@ class SpecimenLifecycleService
             }
 
             foreach ($specimens as $specimen) {
-                $castAt = $specimen->set?->casting_date;
-                if ($castAt && $eventAt->lt(Carbon::parse($castAt)->startOfDay())) {
+                $castAt = $specimen->events->first()?->event_at ?? $specimen->set?->casting_date;
+                if ($castAt && $eventAt->lt($castAt)) {
                     throw ValidationException::withMessages(['event_at' => "{$specimen->specimen_code} was cast on {$castAt->toDateString()}; the time cannot be earlier."]);
                 }
 
@@ -127,17 +126,16 @@ class SpecimenLifecycleService
 
     /**
      * Record that a specimen was crushed. Excluded specimens are never marked tested, and the
-     * "tested" event is written once (re-saving results only refreshes tested_at / tested_by).
+     * "tested" event and its original operator and timestamp are retained on re-save.
      */
     public function markTested(QcTestSpecimen $specimen, $testedOn = null, ?string $machine = null, ?int $userId = null): void
     {
-        if ($specimen->excluded_from_result) {
+        if ($specimen->excluded_from_result || $specimen->lifecycle_status === 'tested') {
             return;
         }
         $userId ??= auth()->id();
         $day = Carbon::parse($testedOn ?? now());
         $testedAt = $day->isToday() ? now() : $day->copy()->setTime(12, 0);
-        $firstTime = $specimen->lifecycle_status !== 'tested';
 
         $specimen->forceFill([
             'lifecycle_status' => 'tested',
@@ -146,7 +144,7 @@ class SpecimenLifecycleService
             'curing_tank_id' => null,
         ])->save();
 
-        if ($firstTime && $specimen->specimen_code) {
+        if ($specimen->specimen_code) {
             QcSpecimenEvent::create([
                 'specimen_id' => $specimen->id,
                 'event' => 'tested',

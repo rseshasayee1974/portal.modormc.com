@@ -11,6 +11,22 @@ use Illuminate\Validation\ValidationException;
 
 class ConcreteCubeCalculator
 {
+    public function variationLimitPercent(): float
+    {
+        return 100 * (float) config('qc_hardened.conformity.specimen_variation_limit');
+    }
+
+    public function hasOutlier(array $strengths): bool
+    {
+        if (count($strengths) < 2) return false;
+        $mean = array_sum($strengths) / count($strengths);
+        $tolerance = $mean * $this->variationLimitPercent() / 100;
+        foreach ($strengths as $strength) {
+            if (abs($strength - $mean) > $tolerance + 1e-9) return true;
+        }
+        return false;
+    }
+
     public function supports(QcTest $test): bool
     {
         // Hardened testing: a declared family decides (core, flexural, UPV ... are not cube tests).

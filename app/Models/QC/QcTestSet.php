@@ -38,6 +38,7 @@ class QcTestSet extends Model
     ];
 
     protected $casts = [
+        'criteria_snapshot' => 'array',
         'set_number' => 'integer',
         'age_days' => 'integer',
         'casting_date' => 'datetime',
@@ -91,6 +92,7 @@ class QcTestSet extends Model
     public function recalculateAverageStrength(): ?float
     {
         $strengths = $this->specimens()
+            ->where('excluded_from_result', false)
             ->whereNotNull('strength_mpa')
             ->pluck('strength_mpa')
             ->map(fn($v) => (float)$v)

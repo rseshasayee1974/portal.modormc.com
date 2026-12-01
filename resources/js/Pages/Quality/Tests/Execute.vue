@@ -27,6 +27,7 @@ const props = defineProps<{
     cubeDimensions?: { length_mm: number; width_mm: number; height_mm: number; area_mm2: number; volume_m3: number };
     // Hardened testing
     ctmOptions?: { id: number; label: string; status: string; valid_until: string | null }[];
+    variationLimitPercent: number;
     ageWindowHours?: number | null;
 }>();
 
@@ -244,7 +245,7 @@ const percentTargetAchieved = computed(() => {
 // Outlier check based on IS 516:2021 (+/- 15% variation from mean)
 const outlierAnalysis = computed(() => {
     const avg = concreteAvgStrength.value;
-    if (avg <= 0 || countedSpecimens.value.length < 3) {
+    if (avg <= 0 || countedSpecimens.value.length < 2) {
         return { hasOutlier: false, maxDeviationPct: 0, details: [] };
     }
 
@@ -252,19 +253,19 @@ const outlierAnalysis = computed(() => {
     const details = concreteSpecimens.value.map((s, idx) => {
         const val = Number(s.strength_mpa) || 0;
         if (val <= 0 || (s as any).excluded) return { idx, mark: s.ident_mark, devPct: 0, isOutlier: false };
-        const devPct = Number((Math.abs((val - avg) / avg) * 100).toFixed(1));
+        const devPct = Math.abs((val - avg) / avg) * 100;
         if (devPct > maxDev) maxDev = devPct;
         return {
             idx,
             mark: s.ident_mark,
-            devPct,
-            isOutlier: devPct > 15.0
+            devPct: Number(devPct.toFixed(1)),
+            isOutlier: devPct > props.variationLimitPercent + 1e-9
         };
     });
 
     return {
-        hasOutlier: maxDev > 15.0,
-        maxDeviationPct: maxDev,
+        hasOutlier: details.some(row => row.isOutlier),
+        maxDeviationPct: Number(maxDev.toFixed(1)),
         details
     };
 });
@@ -1170,7 +1171,7 @@ const printCertificate = () => {
                                         </th>
                                         <th v-if="showCubeDetails" class="py-3 px-3 min-w-[100px] text-center">
                                             <span>IS 516 Dev</span>
-                                            <span class="text-xxs text-slate-400 block font-normal">±15% Limit</span>
+                                            <span class="text-xxs text-slate-400 block font-normal">±{{ variationLimitPercent }}% Limit</span>
                                         </th>
                                         <th class="py-3 px-2 text-center w-12 min-w-[48px]">
                                             <span>Option</span>
@@ -1236,7 +1237,7 @@ const printCertificate = () => {
                                             <template v-if="concreteAvgStrength > 0 && spec.strength_mpa && !spec.excluded">
                                                 <span :class="[
                                                     'font-bold px-2 py-0.5 rounded-md inline-block',
-                                                    Math.abs((spec.strength_mpa - concreteAvgStrength) / concreteAvgStrength) * 100 > 15
+                                                    Math.abs((spec.strength_mpa - concreteAvgStrength) / concreteAvgStrength) * 100 > variationLimitPercent + 1e-9
                                                         ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 font-black'
                                                         : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
                                                 ]">
@@ -1318,17 +1319,17 @@ const printCertificate = () => {
                                 <div
                                     class="flex items-center justify-between text-xxs font-bold uppercase tracking-wider">
                                     <span>IS 516 Consistency</span>
-                                    <span class="font-bold">±15% Limit</span>
+                                    <span class="font-bold">±{{ variationLimitPercent }}% Limit</span>
                                 </div>
                                 <div class="mt-1.5 flex items-center gap-2">
                                     <i class="text-base"
                                         :class="outlierAnalysis.hasOutlier ? 'pi pi-exclamation-triangle text-rose-600' : concreteAvgStrength > 0 ? 'pi pi-check-circle text-emerald-600' : 'pi pi-info-circle text-slate-400'"></i>
                                     <span class="text-xs font-bold">
-                                        {{ outlierAnalysis.hasOutlier ? 'Outlier detected (> 15%)' : concreteAvgStrength > 0 ? 'Cubes within tolerance' : 'Awaiting specimens' }}
+                                        {{ outlierAnalysis.hasOutlier ? 'Outlier detected (> ' + variationLimitPercent + '%)' : concreteAvgStrength > 0 ? 'Cubes within tolerance' : 'Awaiting specimens' }}
                                     </span>
                                 </div>
                                 <p class="mt-1 text-xxs opacity-80">
-                                    {{ outlierAnalysis.hasOutlier ? `Max deviation ${outlierAnalysis.maxDeviationPct}%. Retest is recommended.` : 'Individual deviation from average must not exceed ±15%.' }}
+                                    {{ outlierAnalysis.hasOutlier ? `Max deviation ${outlierAnalysis.maxDeviationPct}%. Retest is recommended.` : 'Individual deviation from average must not exceed ±' + variationLimitPercent + '%.' }}
                                 </p>
                             </div>
                         </div>

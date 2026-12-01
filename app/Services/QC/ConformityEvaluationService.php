@@ -63,10 +63,10 @@ class ConformityEvaluationService
      */
     public function rebuild(int $plantId, int $gradeId): void
     {
-        $grade = ConcreteGrade::withTrashed()->find($gradeId);
         $age = $this->acceptanceAge();
 
-        DB::transaction(function () use ($plantId, $gradeId, $grade, $age) {
+        DB::transaction(function () use ($plantId, $gradeId, $age) {
+            $grade = ConcreteGrade::withTrashed()->where('plant_id', $plantId)->lockForUpdate()->findOrFail($gradeId);
             $results = $this->eligibleResults($plantId, $gradeId, $age);
             $statistic = $this->refreshStatistics($plantId, $gradeId, $age, $results, $grade);
             $fck = $grade?->characteristic_strength_mpa !== null ? (float) $grade->characteristic_strength_mpa : null;
@@ -86,11 +86,18 @@ class ConformityEvaluationService
 
             $size = max(1, (int) config('qc_hardened.conformity.group_size', 4));
             $chunks = $results->values()->chunk($size)->values();
-            $criteria = $this->criteria($fck, $statistic);
+            $currentCriteria = $this->criteria($fck, $statistic);
+            $previousGroups = QcConformityGroup::where('plant_id', $plantId)->where('concrete_grade_id', $gradeId)
+                ->where('age_days', $age)->get()->keyBy('group_no');
 
             foreach ($chunks as $index => $chunk) {
                 $groupNo = $index + 1;
                 $full = $chunk->count() === $size;
+                $previous = $previousGroups->get($groupNo);
+                $setIds = $chunk->pluck('id')->values()->all();
+                $criteria = $full && in_array($previous?->status, ['pass', 'fail'], true)
+                    && ($previous->criteria_snapshot['set_ids'] ?? null) === $setIds
+                    ? $previous->criteria_snapshot : $currentCriteria;
                 $strengths = $chunk->map(fn ($r) => (float) $r->average_strength);
                 $mean = round($strengths->avg(), 2);
                 $minimum = round($strengths->min(), 2);
@@ -100,7 +107,7 @@ class ConformityEvaluationService
                 $group = QcConformityGroup::updateOrCreate(
                     ['plant_id' => $plantId, 'concrete_grade_id' => $gradeId, 'age_days' => $age, 'group_no' => $groupNo],
                     [
-                        'fck_mpa' => $fck,
+                        'fck_mpa' => $criteria['fck_mpa'],
                         'sd_used_mpa' => $criteria['sd_mpa'],
                         'sd_source' => $criteria['sd_source'],
                         'required_mean_mpa' => $criteria['required_mean_mpa'],
