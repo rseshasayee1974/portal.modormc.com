@@ -23,6 +23,7 @@ const props = defineProps<{
     readOnly?: boolean;
     test: any;
     rules: any[];
+    pendingMaterialTests?: { id: number; test_no: string; test_type: { name: string } }[];
     isConcreteCubeTest?: boolean;
     cubeDimensions?: { length_mm: number; width_mm: number; height_mm: number; area_mm2: number; volume_m3: number };
     // Hardened testing
@@ -653,7 +654,7 @@ const removeTrialRow = (idx: number) => {
 };
 
 // Formula evaluation per trial row (supporting TIMEDIFF_MINUTES, cross-variable tokens, and math operators)
-const getTrialCalculatedVal = (rowIndex: number, paramCode: string, formula: string) => {
+const getTrialCalculatedVal = (rowIndex: number, paramCode: string, formula: string, round = true): number | null => {
     if (!formula) return null;
     try {
         let expr = formula;
@@ -680,24 +681,28 @@ const getTrialCalculatedVal = (rowIndex: number, paramCode: string, formula: str
                 const match = str.match(/^(\d{1,2}):(\d{2})/);
                 if (match) return parseInt(match[1]) * 60 + parseInt(match[2]);
                 const ts = Date.parse(str);
-                return !isNaN(ts) ? Math.floor(ts / 60000) : 0;
+                return !isNaN(ts) ? Math.floor(ts / 60000) : NaN;
             };
             const diff = toMins(eVal) - toMins(sVal);
             return String(diff < 0 ? diff + 1440 : diff);
         });
 
-        // 2. Replace parameter codes in current row
-        row.forEach((m: any) => {
-            if (m.code && m.value_numeric !== null && m.value_numeric !== '') {
-                const regex = new RegExp('\\b' + m.code + '\\b', 'gi');
-                expr = expr.replace(regex, String(m.value_numeric));
-            }
+        // Resolve previously defined derived fields from current inputs when formulas are chained.
+        const currentIndex = row.findIndex(m => m.code === paramCode);
+        row.forEach((m, index) => {
+            if (!m.code) return;
+            const token = new RegExp('\\b' + m.code + '\\b', 'gi');
+            if (!token.test(expr)) return;
+            const value = m.is_calculated
+                ? (index < currentIndex ? getTrialCalculatedVal(rowIndex, m.code, m.formula, false) : null)
+                : m.value_numeric;
+            if (value != null && value !== '') expr = expr.replace(token, String(value));
         });
 
         // 3. Also check test-level parameters from trial row 0 if this is a specimen row
         if (rowIndex > 0 && trialsData.value[0]) {
             trialsData.value[0].forEach((m0: any) => {
-                if (m0.code && m0.value_numeric !== null && m0.value_numeric !== '') {
+                if (m0.scope === 'test' && !m0.is_calculated && m0.code && m0.value_numeric !== null && m0.value_numeric !== '') {
                     const regex = new RegExp('\\b' + m0.code + '\\b', 'gi');
                     expr = expr.replace(regex, String(m0.value_numeric));
                 }
@@ -716,10 +721,10 @@ const getTrialCalculatedVal = (rowIndex: number, paramCode: string, formula: str
             }
         });
 
-        if (/[A-Za-z_]+/.test(expr)) return null;
+        if (!/^[\d\s.+*/()-]+$/.test(expr)) return null;
         // eslint-disable-next-line no-new-func
         const res = Function('"use strict"; return (' + expr + ')')();
-        return isNaN(res) || res === null || res === undefined ? null : Number(Number(res).toFixed(2));
+        return Number.isFinite(res) ? Number(res.toFixed(round ? 2 : 4)) : null;
     } catch (e) {
         return null;
     }
@@ -732,7 +737,7 @@ const getParameterAverage = (paramId: number, isCalculated: boolean, formula: st
         if (item) {
             if (isCalculated) {
                 const cVal = getTrialCalculatedVal(rIdx, code, formula);
-                if (cVal !== null) vals.push(parseFloat(cVal));
+                if (cVal !== null) vals.push(cVal);
             } else if (item.value_numeric !== null && item.value_numeric !== '') {
                 vals.push(parseFloat(item.value_numeric));
             }
@@ -743,6 +748,18 @@ const getParameterAverage = (paramId: number, isCalculated: boolean, formula: st
 };
 
 // Form state
+const isRawMaterial = computed(() => props.test.test_type?.category === 'Raw Material');
+const labDecision = ref(['pass', 'fail', 'hold'].includes(props.test.overall_status) ? props.test.overall_status : 'hold');
+const savedResults = computed(() => new Map<number, any>((props.test.results || []).map((r: any) => [r.parameter_id, r])));
+const certificateValue = (p: any) => {
+    if (p.data_type === 'text' || p.data_type === 'time') {
+        return (props.test.measurements || []).filter((m: any) => m.parameter_id === p.id)
+            .map((m: any) => m.value_text).filter(Boolean).join(', ') || '—';
+    }
+    const value = savedResults.value.get(p.id)?.final_value;
+    return value != null ? Number(value).toFixed(2) : getParameterAverage(p.id, Boolean(p.is_calculated), p.formula, p.code);
+};
+
 const form = useForm({
     test_date: props.test.test_date ? props.test.test_date.substring(0, 10) : entityToday(),
     remarks: props.test.remarks || '',
@@ -813,7 +830,7 @@ const submitExecution = () => {
                 if (calc !== null) {
                     flat.push({
                         parameter_id: m.parameter_id,
-                        value_numeric: parseFloat(calc),
+                        value_numeric: calc,
                         value_text: String(calc),
                         row_index: rIdx,
                     });
@@ -878,6 +895,7 @@ const submitExecution = () => {
     }
 
     form.measurements = flat;
+    form.transform(data => isRawMaterial.value && !props.rules?.length ? { ...data, overall_status: labDecision.value } : data);
     form.post(route('quality.tests.submit', props.test.id), {
         preserveScroll: true,
         onSuccess: () => {
@@ -1847,10 +1865,11 @@ const printCertificate = () => {
                                     <span>{{ getTrialCalculatedVal(0, m.code, m.formula) ?? '-' }}</span>
                                     <span v-if="m.unit" class="text-xs font-bold text-indigo-600/80">{{ m.unit }}</span>
                                 </div>
-                                <div v-else-if="m.data_type === 'time'">
+                                <div v-else-if="m.data_type === 'time' || m.unit === 'hh:mm'">
                                     <input v-model="m.value_text" type="time"
                                         class="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs tabular-nums font-bold focus:ring-2 focus:ring-indigo-500" />
                                 </div>
+                                <input v-else-if="m.data_type === 'text'" v-model="m.value_text" type="text" maxlength="255" :aria-label="m.name" class="rounded border px-2 py-1 text-sm" />
                                 <div v-else>
                                     <input v-model.number="m.value_numeric" type="number" step="any" placeholder="0.00"
                                         class="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs tabular-nums font-bold focus:ring-2 focus:ring-indigo-500" />
@@ -1894,8 +1913,9 @@ const printCertificate = () => {
                                                 class="font-black text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1 rounded-md border border-indigo-200/60 inline-block">
                                                 {{ getTrialCalculatedVal(rIdx, m.code, m.formula) ?? '-' }}
                                             </span>
-                                            <input v-else-if="m.data_type === 'time'" v-model="m.value_text" type="time"
+                                            <input v-else-if="m.data_type === 'time' || m.unit === 'hh:mm'" v-model="m.value_text" type="time"
                                                 class="w-28 px-2 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs tabular-nums font-bold focus:ring-2 focus:ring-indigo-500" />
+                                            <input v-else-if="m.data_type === 'text'" v-model="m.value_text" type="text" maxlength="255" :aria-label="m.name" class="rounded border px-2 py-1 text-sm" />
                                             <input v-else v-model.number="m.value_numeric" type="number" step="any"
                                                 placeholder="0.00"
                                                 class="w-24 px-2 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs tabular-nums font-bold focus:ring-2 focus:ring-indigo-500" />
@@ -1939,6 +1959,14 @@ const printCertificate = () => {
                     </div>
 
                     <div class="flex items-center justify-end pt-3 border-t border-slate-100 dark:border-slate-700">
+                        <label v-if="isRawMaterial && !readOnly && !rules?.length" class="flex items-center gap-2 text-sm">
+                            Lab decision
+                            <select v-model="labDecision" class="rounded border px-2 py-1">
+                                <option value="hold">Hold for review</option>
+                                <option value="pass">Pass</option>
+                                <option value="fail">Fail</option>
+                            </select>
+                        </label>
                         <BaseButton v-if="!readOnly" type="button" label="Save & evaluate results" icon="pi pi-check"
                             :loading="form.processing" :disabled="form.processing" @click="submitExecution" />
                     </div>
@@ -2341,15 +2369,15 @@ const printCertificate = () => {
                                     <td class="py-2.5 px-3 tabular-nums text-slate-500">{{ p.unit || '-' }}</td>
                                     <td
                                         class="py-2.5 px-4 tabular-nums font-black text-slate-900 dark:text-slate-100 text-sm">
-                                        {{ getParameterAverage(p.id, Boolean(p.is_calculated), p.formula, p.code) }}
+                                        {{ certificateValue(p) }}
                                     </td>
                                     <td class="py-2.5 px-4 text-slate-500 font-semibold text-xs">
                                         {{ test.test_type?.standard_reference || 'IS Standard' }}
                                     </td>
                                     <td class="py-2.5 px-3 text-center">
                                         <span
-                                            class="text-xxs font-black px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 uppercase">
-                                            Pass
+                                            class="text-xxs font-black px-2.5 py-0.5 rounded-full bg-slate-50 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:text-slate-200 uppercase">
+                                            {{ savedResults.get(p.id)?.status === 'NONE' ? 'No rule' : savedResults.get(p.id)?.status || '—' }}
                                         </span>
                                     </td>
                                 </tr>
@@ -2363,6 +2391,11 @@ const printCertificate = () => {
                     </div>
                 </div>
             </div>
+            <nav v-if="pendingMaterialTests?.length" aria-label="Remaining sample tests" class="mt-4 flex flex-wrap items-center gap-3 print:hidden">
+                <span class="text-sm font-semibold">Remaining tests for this sample</span>
+                <Link v-for="pending in pendingMaterialTests" :key="pending.id" :href="route('quality.tests.execute', pending.id)"
+                    class="text-sm text-indigo-600 underline">{{ pending.test_type?.name || pending.test_no }}</Link>
+            </nav>
         </div>
     </AppLayout>
 </template>

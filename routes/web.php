@@ -98,6 +98,7 @@ use App\Http\Controllers\QC\QCNonConformanceController;
 use App\Http\Controllers\QC\QCHardenedSetupController;
 use App\Http\Controllers\QC\QCHardenedReportController;
 use App\Http\Controllers\QC\QCReportController;
+use App\Http\Controllers\QC\QCRawMaterialSampleController;
 use App\Http\Controllers\QC\QCSampleController;
 use App\Http\Controllers\QC\QCTestExecutionController;
 use App\Http\Controllers\QC\QCTestParameterController;
@@ -565,6 +566,8 @@ Route::middleware([
         Route::delete('hardened/curing-logs/{log}', [QCCuringController::class, 'destroyLog'])->name('quality.hardened.curing-logs.destroy');
 
         // Operations
+        Route::get('raw-material/samples/create', [QCRawMaterialSampleController::class, 'create'])->name('quality.raw-material.create');
+        Route::post('raw-material/samples', [QCRawMaterialSampleController::class, 'store'])->name('quality.raw-material.store');
         Route::get('sample-sources', [QCSampleController::class, 'sources'])->name('quality.samples.sources');
         Route::get('samples/{sample}/test-summary', [QCSampleController::class, 'testSummary'])->name('quality.samples.test-summary');
         Route::resource('samples', QCSampleController::class)->except('show')->names('quality.samples');

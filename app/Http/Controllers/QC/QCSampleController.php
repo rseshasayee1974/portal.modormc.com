@@ -489,7 +489,7 @@ class QCSampleController extends Controller
             'tests' => fn ($q) => $q->select(['id', 'sample_id', 'test_type_id', 'test_no', 'age_days',
                 'overall_status', 'scheduled_date', 'test_date', 'evaluated_at', 'tested_by'])
                 ->when($entries !== null, fn ($q) => $q->whereKey($entries->pluck('test_id')->filter()->unique()->all())),
-            'tests.tester:id,username', 'tester:id,first_name,last_name,employee_code',
+            'tests.testType:id,name', 'tests.tester:id,username', 'tester:id,first_name,last_name,employee_code',
             'concreteGrade:id,name', 'material' => $labels('id,title'),
             'customer' => $labels('id,legal_name'), 'batch' => $labels('id,batch_no,status'),
             'dispatch' => $labels('id,dispatch_no,dispatch_time,dispatch_status'),

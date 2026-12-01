@@ -30,6 +30,9 @@ class ConcreteCubeCalculator
     public function supports(QcTest $test): bool
     {
         // Hardened testing: a declared family decides (core, flexural, UPV ... are not cube tests).
+        if ($test->testType?->category === 'Raw Material') {
+            return false;
+        }
         $family = $test->testType?->test_family;
         if ($family !== null && $family !== '') {
             return $family === 'cube_compressive';

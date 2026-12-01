@@ -250,6 +250,10 @@ class QCTestExecutionController extends Controller
             'readOnly' => $request->boolean('view'),
             'test' => $test,
             'rules' => $mergedRules,
+            'pendingMaterialTests' => $test->sample?->material_id && !$test->age_days
+                ? $test->sample->tests()->where('id', '!=', $test->id)->whereNull('evaluated_at')
+                    ->with('testType:id,name')->orderBy('id')->get(['id', 'test_type_id', 'test_no'])
+                : [],
             'isConcreteCubeTest' => $isConcrete,
             'cubeDimensions' => $isConcrete ? $cubeCalculator->dimensions($test) : null,
             // Hardened testing: testing machines and the permitted age window.
@@ -401,6 +405,7 @@ class QCTestExecutionController extends Controller
         ]);
 
         return DB::transaction(function () use ($validated, $test, $request) {
+            $sample = QcSample::lockForUpdate()->findOrFail($test->sample_id);
             $test->fill(['approval_status' => 'draft', 'reviewed_by' => null, 'reviewed_at' => null]);
             $test->test_date = $validated['test_date'];
             $test->remarks = $validated['remarks'] ?? null;
@@ -650,6 +655,27 @@ class QCTestExecutionController extends Controller
                 ->get()
                 ->keyBy('id');
 
+            $rawMaterial = $test->testType->category === 'Raw Material';
+            $readings = collect($validated['measurements'] ?? []);
+            if ($rawMaterial) {
+                // Ignore calculated values sent by the live preview and evaluate them below.
+                $readings = $readings->filter(fn ($m) => ($param = $parameters->get($m['parameter_id'] ?? null)) && !$param->is_calculated);
+                $byRow = $readings->groupBy(fn ($m) => $m['row_index'] ?? 0);
+                $requiredRows = max(1, (int) $test->testType->specimen_count);
+                foreach (array_unique(array_merge(range(0, $requiredRows - 1), $byRow->keys()->all())) as $row) {
+                    $values = collect($byRow->get($row))->keyBy('parameter_id');
+                    foreach ($parameters as $param) {
+                        if (!$param->is_required || $param->is_calculated || ($row && $param->scope === 'test')) continue;
+                        $value = $values->get($param->id);
+                        $key = in_array($param->data_type, ['time', 'text'], true) ? 'value_text' : 'value_numeric';
+                        if (!isset($value[$key]) || trim((string) $value[$key]) === '') {
+                            throw \Illuminate\Validation\ValidationException::withMessages(['measurements' => "Enter {$param->name} for trial ".($row + 1).'.']);
+                        }
+                    }
+                }
+            }
+            $validated['measurements'] = $readings->values()->all();
+
             // Group measurements by row_index (trials)
             $rowsGrouped = [];
             foreach ($validated['measurements'] as $m) {
@@ -692,7 +718,7 @@ class QCTestExecutionController extends Controller
                     $param = $parameters->get($paramId);
                     if (!$param) continue;
 
-                    $numVal = $m['value_numeric'] !== null && $m['value_numeric'] !== '' ? (float) $m['value_numeric'] : null;
+                    $numVal = isset($m['value_numeric']) && $m['value_numeric'] !== '' ? (float) $m['value_numeric'] : null;
                     $txtVal = $m['value_text'] ?? null;
 
                     QcTestMeasurement::create([
@@ -718,6 +744,10 @@ class QCTestExecutionController extends Controller
                 foreach ($parameters as $param) {
                     if ($param->is_calculated && !empty($param->formula) && $param->scope !== 'summary') {
                         $calcVal = $this->formulaEngine->evaluateFormula($param->formula, $trialVariables);
+
+                        if ($rawMaterial && $calcVal === null) {
+                            throw \Illuminate\Validation\ValidationException::withMessages(['measurements' => "Check the readings for {$param->name}. Its formula could not be evaluated."]);
+                        }
 
                         QcTestMeasurement::create([
                             'qc_test_id' => $test->id,
@@ -818,7 +848,10 @@ class QCTestExecutionController extends Controller
                 $hasFailure = true;
             }
 
-            $test->overall_status = $hasFailure ? 'fail' : ($hasEvaluated ? 'pass' : 'pass');
+            $test->overall_status = $hasFailure ? 'fail' : 'pass';
+            if ($rawMaterial && !$hasEvaluated) {
+                $test->overall_status = $validated['overall_status'] ?? 'hold';
+            }
             $test->evaluated_at = now();
             $test->save();
 
@@ -838,8 +871,13 @@ class QCTestExecutionController extends Controller
             }
 
             // Update sample status
-            $test->sample->status = 'completed';
-            $test->sample->save();
+            $sample->status = $sample->tests()->whereNull('evaluated_at')->exists() ? 'testing' : 'completed';
+            $sample->save();
+
+            if ($rawMaterial) {
+                return redirect()->route('quality.tests.execute', ['test' => $test, 'view' => 1])
+                    ->with('success', "Results saved for {$test->test_no}.");
+            }
 
             return redirect()->route('quality.tests.completed')->with('success', "Test {$test->test_no} executed and evaluated as " . strtoupper($test->overall_status));
         });

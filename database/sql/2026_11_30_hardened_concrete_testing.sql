@@ -457,14 +457,8 @@ JOIN `mm_roles` r ON r.`code` IN ('SAAS_OWNER', 'PLATFORM_ADMIN', 'SUPER_ADMIN')
 DROP TEMPORARY TABLE IF EXISTS `tmp_hct_permissions`;
 
 -- ------------------------------------------------------------------------------
--- 6. QUALITY CONTROL SIDEBAR MENUS (under the "quality" menu, or menu id 100)
+-- 6. QUALITY CONTROL SIDEBAR MENUS (under the Quality menu)
 -- ------------------------------------------------------------------------------
-
-SET @hct_quality_menu = (
-    SELECT `id` FROM `mm_menus`
-    WHERE `menutype` = 1 AND `deleted_at` IS NULL AND (`alias` = 'quality' OR `id` = 100)
-    ORDER BY (`alias` = 'quality') DESC LIMIT 1
-);
 
 -- Existing rows (same alias or link, including soft-deleted ones) are refreshed and restored.
 UPDATE `mm_menus` x
@@ -477,13 +471,21 @@ JOIN (
     UNION ALL SELECT 'quality-ncr', 'Non-conformance (NCR)', 'quality/hardened/ncr', 'QC_NCR.VIEW', 'DocumentTextIcon', 10
     UNION ALL SELECT 'quality-hardened-reports', 'Hardened Concrete Reports', 'quality/reports/hardened', 'QC_REPORT.VIEW', 'DocumentChartBarIcon', 11
 ) AS m ON x.`alias` = BINARY m.`alias` OR x.`link` = BINARY m.`link`
+CROSS JOIN (
+    SELECT id FROM mm_menus
+    WHERE menutype = 1 AND deleted_at IS NULL
+      AND (LOWER(TRIM(alias)) IN ('quality', 'quality-control')
+           OR TRIM(BOTH '/' FROM link) = 'quality/dashboard'
+           OR LOWER(TRIM(title)) IN ('quality control', 'quality testing & report'))
+    ORDER BY (LOWER(TRIM(alias)) = 'quality') DESC, id
+    LIMIT 1
+) AS qc_parent
 SET x.`menutype` = 2, x.`title` = m.`title`, x.`alias` = m.`alias`, x.`link` = m.`link`, x.`icon` = m.`icon`,
-    x.`published` = 1, x.`parent_id` = @hct_quality_menu, x.`level` = 1, x.`ordering` = m.`ordering`,
-    x.`permission_name` = m.`permission_name`, x.`deleted_at` = NULL, x.`updated_at` = NOW()
-WHERE @hct_quality_menu IS NOT NULL;
+    x.`published` = 1, x.`parent_id` = qc_parent.id, x.`level` = 1, x.`ordering` = m.`ordering`,
+    x.`permission_name` = m.`permission_name`, x.`deleted_at` = NULL, x.`updated_at` = NOW();
 
 INSERT INTO `mm_menus` (`menutype`, `title`, `alias`, `link`, `icon`, `published`, `parent_id`, `level`, `ordering`, `permission_name`, `created_at`, `updated_at`)
-SELECT 2, m.`title`, m.`alias`, m.`link`, m.`icon`, 1, @hct_quality_menu, 1, m.`ordering`, m.`permission_name`, NOW(), NOW()
+SELECT 2, m.`title`, m.`alias`, m.`link`, m.`icon`, 1, qc_parent.id, 1, m.`ordering`, m.`permission_name`, NOW(), NOW()
 FROM (
     SELECT 'quality-testing-due' AS `alias`, 'Testing Due Board' AS `title`, 'quality/hardened/due' AS `link`, 'QC_TEST.VIEW' AS `permission_name`, 'CalendarIcon' AS `icon`, 3 AS `ordering`
     UNION ALL SELECT 'quality-lab-equipment', 'Lab Equipment', 'quality/configuration/lab-equipment', 'QC_EQUIPMENT.VIEW', 'WrenchScrewdriverIcon', 6
@@ -493,8 +495,16 @@ FROM (
     UNION ALL SELECT 'quality-ncr', 'Non-conformance (NCR)', 'quality/hardened/ncr', 'QC_NCR.VIEW', 'DocumentTextIcon', 10
     UNION ALL SELECT 'quality-hardened-reports', 'Hardened Concrete Reports', 'quality/reports/hardened', 'QC_REPORT.VIEW', 'DocumentChartBarIcon', 11
 ) AS m
-WHERE @hct_quality_menu IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM `mm_menus` x WHERE x.`alias` = BINARY m.`alias` OR x.`link` = BINARY m.`link`);
+CROSS JOIN (
+    SELECT id FROM mm_menus
+    WHERE menutype = 1 AND deleted_at IS NULL
+      AND (LOWER(TRIM(alias)) IN ('quality', 'quality-control')
+           OR TRIM(BOTH '/' FROM link) = 'quality/dashboard'
+           OR LOWER(TRIM(title)) IN ('quality control', 'quality testing & report'))
+    ORDER BY (LOWER(TRIM(alias)) = 'quality') DESC, id
+    LIMIT 1
+) AS qc_parent
+WHERE NOT EXISTS (SELECT 1 FROM `mm_menus` x WHERE x.`alias` = BINARY m.`alias` OR x.`link` = BINARY m.`link`);
 
 -- ------------------------------------------------------------------------------
 -- 7. QC REFERENCE STANDARDS (shared, plant_id NULL; existing codes are skipped)

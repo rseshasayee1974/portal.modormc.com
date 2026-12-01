@@ -100,7 +100,10 @@ const cementQcTestTypes = [
 ];
 
 // Raw Material Subtype state (Aggregate / Cement)
-const rawMaterialType = ref<'Aggregate' | 'Cement'>('Aggregate');
+const rawMaterialType = ref('Fine aggregate');
+const materialFamilies = ['Cement', 'Fine aggregate', 'Coarse aggregate', 'Water', 'Admixture', 'Aggregate'];
+const familyPrefixes: Record<string, string> = { Cement: 'CEMENT', 'Fine aggregate': 'FA', 'Coarse aggregate': 'CA', Water: 'WATER', Admixture: 'ADMIX' };
+const rawPresetKey = () => familyPrefixes[rawMaterialType.value] + '_' + form.qc_test_type;
 
 // QC Test Type dynamic options based on Category & Subtype
 const qcTestTypeOptions = computed(() => {
@@ -108,7 +111,11 @@ const qcTestTypeOptions = computed(() => {
         return concreteQcTestTypes;
     }
     if (isRawMaterial.value) {
-        return rawMaterialType.value === 'Cement' ? cementQcTestTypes : aggregateQcTestTypes;
+        const options = Object.entries(props.presets || {})
+            .filter(([key]) => key.startsWith(familyPrefixes[rawMaterialType.value] + '_'))
+            .map(([, preset]) => ({ label: preset.name, value: preset.qc_test_type }));
+        if (rawMaterialType.value === 'Aggregate') return aggregateQcTestTypes;
+        return options;
     }
     return [
         ...concreteQcTestTypes,
@@ -149,7 +156,7 @@ const testTypeDefaults: Record<string, { standard: string; unit: string }> = {
 };
 
 const onQcTestTypeChange = () => {
-    const d = testTypeDefaults[form.qc_test_type];
+    const d = (isRawMaterial.value && props.presets?.[rawPresetKey()]) || testTypeDefaults[form.qc_test_type];
     if (d) {
         if (d.standard) form.standard = d.standard;
         if (d.unit) form.unit = d.unit;
@@ -175,7 +182,7 @@ const productOptions = computed(() => {
 });
 
 // Standard dropdown options
-const standardOptions = [
+const baseStandards = [
     // ── Concrete ──────────────────────────────────────────────────────
     { label: 'IS 516 — Compressive / Flexural Strength of Concrete', value: 'IS 516' },
     { label: 'IS 5816 — Split Tensile Strength of Concrete', value: 'IS 5816' },
@@ -218,6 +225,11 @@ const standardOptions = [
     { label: 'BS EN 12390-3 — Compressive Strength of Test Specimens', value: 'BS EN 12390-3' },
     { label: 'BS EN 196-1 — Methods of Testing Cement — Strength', value: 'BS EN 196-1' },
 ];
+
+const standardOptions = computed(() => {
+    if (!form.standard || baseStandards.some(option => option.value === form.standard)) return baseStandards;
+    return [...baseStandards, { label: form.standard, value: form.standard }];
+});
 
 // Unit Master Options & Management
 const localUnits = ref<any[]>([]);
@@ -486,11 +498,11 @@ const onProductChange = () => {
     if (selected && isRawMaterial.value) {
         form.concrete_grade = selected.raw?.title || selected.label;
         const text = `${selected.raw?.title || ''} ${selected.label || ''} ${selected.raw?.category?.name || ''}`.toLowerCase();
-        if (text.includes('cement')) {
-            rawMaterialType.value = 'Cement';
-        } else {
-            rawMaterialType.value = 'Aggregate';
-        }
+        if (text.includes('admixture')) rawMaterialType.value = 'Admixture';
+        else if (text.includes('water')) rawMaterialType.value = 'Water';
+        else if (text.includes('cement')) rawMaterialType.value = 'Cement';
+        else if (/sand|fine aggregate/.test(text)) rawMaterialType.value = 'Fine aggregate';
+        else rawMaterialType.value = 'Coarse aggregate';
         const first = qcTestTypeOptions.value[0];
         if (first) {
             form.qc_test_type = first.value;
@@ -500,7 +512,7 @@ const onProductChange = () => {
 };
 
 // Watch Raw Material Type toggle (Aggregate / Cement)
-watch(rawMaterialType, () => {
+const changeMaterialFamily = () => {
     if (isRawMaterial.value) {
         const first = qcTestTypeOptions.value[0];
         if (first) {
@@ -508,10 +520,11 @@ watch(rawMaterialType, () => {
             onQcTestTypeChange();
         }
     }
-});
+};
 
 // Watch Category change to toggle fields and reset defaults
-watch(() => form.category, (newCategory) => {
+const changeCategory = () => {
+    const newCategory = form.category;
     const cat = (newCategory || '').toLowerCase().replace(/\s+/g, '');
     if (cat === 'concrete') {
         form.product_id = null;
@@ -530,7 +543,7 @@ watch(() => form.category, (newCategory) => {
     } else {
         form.grade_strength = '';
     }
-});
+};
 
 // Modal for adding / editing a parameter
 const showParamModal = ref(false);
@@ -648,15 +661,14 @@ const deleteParameter = (index: number) => {
     parameters.value.splice(index, 1);
 };
 
-// Load Standard IS Preset
+// Load test preset
 const loadStandardPreset = (presetKey?: string) => {
     let key = presetKey;
     if (!key) {
         if (isConcrete.value) {
             key = 'CONCRETE_COMPRESSIVE';
-        } else if (rawMaterialType.value === 'Cement') {
-            const t = (form.qc_test_type || '').toUpperCase();
-            key = `CEMENT_${t}`;
+        } else if (isRawMaterial.value) {
+            key = rawPresetKey();
         }
     }
 
@@ -670,7 +682,7 @@ const loadStandardPreset = (presetKey?: string) => {
     if (preset.unit) form.unit = preset.unit;
     if (preset.specimen_count !== undefined) form.specimen_count = preset.specimen_count;
     if (preset.specimen_shape) form.specimen_shape = preset.specimen_shape;
-    if (preset.specimen_dimensions) form.specimen_dimensions = preset.specimen_dimensions;
+    form.specimen_dimensions = preset.specimen_dimensions || '';
 
     if (Array.isArray(preset.parameters) && preset.parameters.length > 0) {
         parameters.value = preset.parameters.map((p: any) => ({
@@ -698,7 +710,7 @@ const loadStandardPreset = (presetKey?: string) => {
 const resetForm = () => {
     form.reset();
     form.category = 'Concrete';
-    rawMaterialType.value = 'Aggregate';
+    rawMaterialType.value = 'Fine aggregate';
     form.concrete_grade = '';
     form.qc_test_type = 'COMPRESSIVE';
     form.product_id = null;
@@ -737,6 +749,9 @@ watch(() => props.testType, (newVal) => {
         form.qc_test_type = upperType === 'COMPRESSIVE' ? 'COMPRESSIVE' : (gridConfig.qc_test_type || upperType);
 
         form.grade_strength = gridConfig.grade_strength || (form.concrete_grade.match(/\d+/) ? parseFloat(form.concrete_grade.match(/\d+/)[0]).toFixed(2) : '30.00');
+        form.specimen_count = newVal.specimen_count ?? 1;
+        form.specimen_shape = newVal.specimen_shape || '';
+        form.specimen_dimensions = newVal.specimen_dimensions || '';
         form.standard = newVal.standard_reference || gridConfig.standard || 'IS 516';
         form.unit = gridConfig.unit || 'MPa';
         form.is_active = newVal.is_active !== undefined ? Boolean(newVal.is_active) : true;
@@ -748,7 +763,7 @@ watch(() => props.testType, (newVal) => {
                 code: p.code || p.name.toUpperCase().replace(/[^A-Z0-9]/g, '_').slice(0, 30),
                 scope: p.scope || 'test',
                 data_type: p.data_type || 'decimal',
-                unit: p.unit || form.unit || 'MPa',
+                unit: p.data_type === 'text' ? p.unit || '' : p.unit || form.unit || 'MPa',
                 is_required: p.is_required !== false,
                 is_calculated: Boolean(p.is_calculated),
                 is_summary: Boolean(p.is_summary),
@@ -787,13 +802,13 @@ const submit = () => {
         gradeName = form.concrete_grade || 'Other';
     }
 
-    const allTypes = [...concreteQcTestTypes, ...aggregateQcTestTypes, ...cementQcTestTypes];
+    const allTypes = qcTestTypeOptions.value;
     const testTypeObj = allTypes.find(
         t => t.value === form.qc_test_type || t.value.toLowerCase() === (form.qc_test_type || '').toLowerCase()
     );
     const testTypeName = testTypeObj?.label || form.qc_test_type || 'Test';
     const name = `${gradeName} ${testTypeName}`;
-    const code = `${gradeName}_${form.qc_test_type || 'TEST'}`.toUpperCase().replace(/[^A-Z0-9]/g, '_').slice(0, 30);
+    const code = isRawMaterial.value ? (props.testType?.code || ['RM', form.product_id, form.qc_test_type].join('_').slice(0, 50)) : `${gradeName}_${form.qc_test_type || 'TEST'}`.toUpperCase().replace(/[^A-Z0-9]/g, '_').slice(0, 30);
 
     const payload = {
         name,
@@ -802,7 +817,10 @@ const submit = () => {
         material_type: gradeName,
         standard_reference: form.standard || 'IS 516',
         calculation_type: 'formula',
-        layout_type: 'SINGLE_TRIAL',
+        layout_type: props.testType?.layout_type || 'SINGLE_TRIAL',
+        specimen_count: form.specimen_count,
+        specimen_shape: form.specimen_shape,
+        specimen_dimensions: form.specimen_dimensions,
         is_active: form.is_active,
         grid_config: {
             category: form.category,
@@ -819,7 +837,7 @@ const submit = () => {
             code: p.code || p.name.toUpperCase().replace(/[^A-Z0-9]/g, '_').slice(0, 30),
             scope: p.scope || 'test',
             data_type: p.data_type || 'decimal',
-            unit: p.unit || form.unit || 'MPa',
+            unit: p.data_type === 'text' ? p.unit || '' : p.unit || form.unit || 'MPa',
             is_required: p.is_required !== false,
             is_calculated: Boolean(p.is_calculated || p.formula),
             is_summary: p.scope === 'summary',
@@ -906,7 +924,7 @@ const submit = () => {
                 <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
                     <!-- Category * -->
                     <div>
-                        <BaseSelect v-model="form.category" label="Category" required :options="categoryOptions"
+                        <BaseSelect v-model="form.category" @change="changeCategory" label="Category" required :options="categoryOptions"
                             optionLabel="label" optionValue="value" placeholder="Select Category"
                             :error="form.errors.category" panelWidth="13rem" />
                     </div>
@@ -928,27 +946,8 @@ const submit = () => {
                                 panelWidth="15rem" />
                         </div>
 
-                        <!-- Raw Material Subtype (Aggregate / Cement) -->
-                        <div>
-                            <label class="block text-[10px] font-bold text-gray-700 dark:text-gray-200 mb-1">
-                                Raw Material Type
-                            </label>
-                            <div
-                                class="flex items-center p-0.5 bg-gray-100 dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 h-[38px]">
-                                <button type="button" @click="rawMaterialType = 'Aggregate'"
-                                    :class="rawMaterialType === 'Aggregate' ? 'bg-white dark:bg-gray-700 text-amber-700 dark:text-amber-300 font-bold shadow-2xs' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 font-medium'"
-                                    class="flex-1 py-1.5 px-2 text-xs rounded-lg transition-all text-center cursor-pointer flex items-center justify-center gap-1.5">
-                                    <!-- <i class="pi pi-box text-[10px]"></i> -->
-                                    <span>Aggregate</span>
-                                </button>
-                                <button type="button" @click="rawMaterialType = 'Cement'"
-                                    :class="rawMaterialType === 'Cement' ? 'bg-white dark:bg-gray-700 text-amber-700 dark:text-amber-300 font-bold shadow-2xs' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 font-medium'"
-                                    class="flex-1 py-1.5 px-2 text-xs rounded-lg transition-all text-center cursor-pointer flex items-center justify-center gap-1.5">
-                                    <!-- <i class="pi pi-filter text-[10px]"></i> -->
-                                    <span>Cement</span>
-                                </button>
-                            </div>
-                        </div>
+                        <BaseSelect v-model="rawMaterialType" label="Material family" required
+                            :options="materialFamilies" @change="changeMaterialFamily" />
                     </template>
 
                     <!-- If Category is Other: Show Material / Item Name Input -->
@@ -986,7 +985,7 @@ const submit = () => {
                             <label class="block text-[10px] font-bold text-gray-700 dark:text-gray-200">
                                 Unit
                             </label>
-                            <button v-if="$page.props.auth.user.roles[0].id <= 3" type="button"
+                            <button v-if="$page.props.auth.user.roles?.[0]?.id <= 3" type="button"
                                 @click="openAddUnitModal"
                                 class="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline cursor-pointer"
                                 title="Add new unit to qc_units">
@@ -1032,12 +1031,12 @@ const submit = () => {
                     </div>
 
                     <div class="flex items-center gap-2">
-                        <!-- Load Standard IS Preset Button -->
+                        <!-- Load test preset Button -->
                         <button type="button" @click="loadStandardPreset()"
                             class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200/80 dark:border-amber-800/80 transition-all cursor-pointer shadow-2xs"
-                            title="Load standard IS 4031 / IS 516 parameters and formulas">
+                            title="Load parameters and formulas for the selected test">
                             <i class="pi pi-bolt text-[11px] text-amber-600"></i>
-                            <span>Load Standard IS Preset</span>
+                            <span>Load test preset</span>
                         </button>
 
                         <!-- Add Parameter Button -->
@@ -1148,7 +1147,7 @@ const submit = () => {
                                     <i class="pi pi-inbox text-lg mb-1 block"></i>
                                     No parameters added yet. Click <span
                                         class="font-bold text-amber-600 dark:text-amber-400 cursor-pointer"
-                                        @click="loadStandardPreset()">[⚡ Load Standard IS Preset]</span> or <span
+                                        @click="loadStandardPreset()">[⚡ Load test preset]</span> or <span
                                         class="font-bold text-indigo-600 dark:text-indigo-400 cursor-pointer"
                                         @click="openAddParameter">[+ Add Parameter]</span>.
                                 </td>

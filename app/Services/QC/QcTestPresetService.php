@@ -12,7 +12,8 @@ class QcTestPresetService
     public static function getPresets(): array
     {
         // Hardened concrete testing presets (flexural, split tensile, core, rebound, UPV, permeability, RCPT).
-        return \App\Services\QC\Hardened\HardenedTestPresets::all() + [
+        // Raw material presets for cement specific gravity, sand, coarse aggregate, water and admixture.
+        return \App\Services\QC\Hardened\HardenedTestPresets::all() + RawMaterialTestPresets::all() + [
             // CEMENT TEST SUITE (IS 4031)
             'CEMENT_FINENESS' => [
                 'name' => 'Cement Fineness (Sieve Method)',

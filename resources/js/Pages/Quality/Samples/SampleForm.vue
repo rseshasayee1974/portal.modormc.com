@@ -541,7 +541,7 @@ const submit = () => {
                         <p class="font-medium">{{ data.sample?.concrete_grade?.name ||
                             data.dispatch.mix_design?.concrete_grade?.name ||
                             data.order.mix_design?.concrete_grade?.name || data.sample?.material?.title || '-' }}</p>
-                        <p class="mt-1 text-xxs text-slate-500">{{ data.test ? data.test.age_days + 'D test' : data.age
+                        <p class="mt-1 text-xxs text-slate-500">{{ data.test ? (data.test.age_days ? data.test.age_days + 'D test' : data.test.test_type?.name || 'Material test') : data.age
                             === null ? '-' : data.age + 'd old' }}</p>
                     </template>
                 </Column>
