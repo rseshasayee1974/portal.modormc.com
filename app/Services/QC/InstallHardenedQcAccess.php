@@ -102,12 +102,7 @@ class InstallHardenedQcAccess
             return;
         }
 
-        $parent = DB::table('mm_menus')->where('menutype', 1)->whereNull('deleted_at')
-            ->where(fn ($q) => $q->whereIn('alias', ['quality', 'quality-control'])
-                ->orWhere('link', 'quality/dashboard')->orWhere('id', 100))
-            ->orderByRaw("alias = 'quality' desc")
-            ->orderByRaw("id = 100 asc")
-            ->value('id');
+        $parent = self::qualityParentQuery()->whereNull('deleted_at')->value('id');
         if (!$parent) {
             return;
         }
@@ -127,6 +122,16 @@ class InstallHardenedQcAccess
                 DB::table('mm_menus')->insert($data + ['created_at' => now()]);
             }
         }
+    }
+
+    public static function qualityParentQuery(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('mm_menus')->where('menutype', 1)
+            ->where(fn ($q) => $q->whereIn('alias', ['quality', 'quality-control'])
+                ->orWhereIn('link', ['quality/dashboard', '/quality/dashboard', '/quality/dashboard/'])
+                ->orWhereIn('title', ['Quality Control', 'Quality Testing & Report']))
+            ->orderByRaw('CASE WHEN deleted_at IS NULL THEN 0 ELSE 1 END')
+            ->orderByDesc('published')->orderByRaw("CASE WHEN alias = 'quality' THEN 0 ELSE 1 END")->orderBy('id');
     }
 
     /**
