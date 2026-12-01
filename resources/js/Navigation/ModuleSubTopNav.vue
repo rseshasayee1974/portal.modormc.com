@@ -72,6 +72,7 @@ const isSubMenuActive = (item: any): boolean => {
                 ]"
             >
                 <component
+                    v-if="!/^\/?quality\//i.test(item.link)"
                     :is="IconMap[item.icon] || IconMap.Squares2X2Icon"
                     class="mr-1.5 h-4 w-4 shrink-0"
                     aria-hidden="true"
