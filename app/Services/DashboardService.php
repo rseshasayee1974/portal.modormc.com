@@ -42,10 +42,7 @@ class DashboardService
 
     public function getStockDetails(array $filters)
     {
-        $key = $this->cacheKey('stock.details', $filters);
-        return Cache::remember($key, now()->addMinutes(5), function () use ($filters) {
-            return $this->repository->getStockDetails($filters);
-        });
+        return $this->repository->getStockDetails($filters);
     }
 
     public function getTripsDetails(array $filters)

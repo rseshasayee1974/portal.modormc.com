@@ -527,6 +527,21 @@ class DashboardRepositoryTest extends TestCase
         $this->assertTrue($sand['stock_status']['below_alert']); // 80 <= 100
     }
 
+    public function test_mobile_stock_details_reflects_a_balance_change_on_the_next_request(): void
+    {
+        $this->adminUser->forceFill(['is_active' => true]);
+        $url = '/api/mobile/stock-details';
+        $this->getJson($url)->assertOk()->assertJsonFragment(['qty' => 120]);
+
+        DB::table('mm_quantity')->where('id', 1)->update(['quantity' => 0]);
+
+        $response = $this->getJson($url)->assertOk();
+        $cement = collect($response->json('data'))->firstWhere('product_id', 1);
+        $this->assertSame(0, $cement['current_stock']['qty']);
+        $this->assertFalse($cement['stock_status']['in_stock']);
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
+    }
+
     public function test_trips_details(): void
     {
         $trips = $this->repository->getTripsDetails(['plant_id' => 1]);

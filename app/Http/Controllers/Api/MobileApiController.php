@@ -276,7 +276,7 @@ class MobileApiController extends Controller
                 'sales_summary' => $salesSummary,
                 'stock_details' => $stockDetails,
             ]
-        ]);
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     /**
@@ -360,7 +360,7 @@ class MobileApiController extends Controller
     public function stockDetails(Request $request)
     {
         $data = $this->dashboardService->getStockDetails($this->getFilters($request));
-        return response()->json(['success' => true, 'data' => $data]);
+        return response()->json(['success' => true, 'data' => $data])->header('Cache-Control', 'private, no-store');
     }
 
     private function getPlantsForUser(User $user)
