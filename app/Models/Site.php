@@ -8,12 +8,13 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use App\Traits\ProtectsSystemItems;
 use App\Traits\PlantScoping;
+use App\Traits\BatchesAppendedChecks;
 
 class Site extends Model
 {
         use TracksModelChanges;
 //    use HasFactory<\Database\Factories\SiteFactory> 
-    use HasFactory, SoftDeletes, ProtectsSystemItems, PlantScoping;
+    use HasFactory, SoftDeletes, ProtectsSystemItems, PlantScoping, BatchesAppendedChecks;
 
     const CREATED_AT = 'created_at';
 
@@ -124,11 +125,23 @@ class Site extends Model
         'patron_id' => 'array',
     ];
 
+    public static function batchedChecks(): array
+    {
+        return [
+            'is_in_use' => ['id', fn (array $ids) => array_merge(
+                SalesOrder::whereIn('site_id', $ids)->distinct()->pluck('site_id')->all(),
+                Quotation::whereIn('site_id', $ids)->distinct()->pluck('site_id')->all(),
+                Dispatch::whereIn('load_site_id', $ids)->distinct()->pluck('load_site_id')->all(),
+                Dispatch::whereIn('unload_site_id', $ids)->distinct()->pluck('unload_site_id')->all(),
+            )],
+        ];
+    }
+
     public function getIsInUseAttribute()
     {
-        return \App\Models\SalesOrder::where('site_id', $this->id)->exists() ||
+        return $this->batchedCheck('is_in_use', fn () => \App\Models\SalesOrder::where('site_id', $this->id)->exists() ||
                \App\Models\Quotation::where('site_id', $this->id)->exists() ||
-               \App\Models\Dispatch::where('load_site_id', $this->id)->orWhere('unload_site_id', $this->id)->exists();
+               \App\Models\Dispatch::where('load_site_id', $this->id)->orWhere('unload_site_id', $this->id)->exists());
     }
 
     public function plant()

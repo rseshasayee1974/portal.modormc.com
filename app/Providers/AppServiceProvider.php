@@ -63,6 +63,7 @@ class AppServiceProvider extends ServiceProvider
         DB::listen(function (QueryExecuted $event) {
             app(DropdownCache::class)->onQuery($event);
             app(\App\Services\ProductionReadCache::class)->onQuery($event);
+            \App\Support\NavigationCache::onQuery($event);
         });
 
         Schema::defaultStringLength(191);

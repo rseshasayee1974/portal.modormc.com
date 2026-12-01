@@ -4,13 +4,14 @@ namespace App\Models;
 
 use App\Traits\LogsPushNotifications;
 use App\Traits\TracksModelChanges;
+use App\Traits\BatchesAppendedChecks;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class CustomerPO extends Model
 {
-    use HasFactory, LogsPushNotifications, SoftDeletes, TracksModelChanges;
+    use HasFactory, LogsPushNotifications, SoftDeletes, TracksModelChanges, BatchesAppendedChecks;
 
     /** Override auto-derived module name (Str::snake('CustomerPO') produces 'customer_p_o') */
     public static string $permissionModule = 'customer_po';
@@ -71,9 +72,16 @@ class CustomerPO extends Model
         'deleted_at',
     ];
 
+    public static function batchedChecks(): array
+    {
+        return [
+            'has_salesorders' => ['id', fn (array $ids) => SalesOrder::whereIn('customer_po_id', $ids)->distinct()->pluck('customer_po_id')->all()],
+        ];
+    }
+
     public function getHasSalesordersAttribute()
     {
-        return $this->salesOrders()->exists();
+        return $this->batchedCheck('has_salesorders', fn () => $this->salesOrders()->exists());
     }
 
     public function getAmountUntaxedAttribute($value)

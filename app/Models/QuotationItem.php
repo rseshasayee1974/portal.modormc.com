@@ -6,10 +6,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use App\Traits\TracksModelChanges;
+use App\Traits\BatchesAppendedChecks;
 
 class QuotationItem extends Model
 {
-        use HasFactory, SoftDeletes, TracksModelChanges;
+        use HasFactory, SoftDeletes, TracksModelChanges, BatchesAppendedChecks;
     protected $table = 'mm_quotation_items';
 
     protected $appends = [
@@ -54,9 +55,16 @@ class QuotationItem extends Model
         return $this->belongsTo(Tax::class, 'tax_id');
     }
 
+    public static function batchedChecks(): array
+    {
+        return [
+            'is_in_use' => ['quotation_id', fn (array $ids) => Quotation::whereIn('id', $ids)->pluck('id')->all()],
+        ];
+    }
+
     public function getIsInUseAttribute(): bool
     {
-        return $this->quotation()->exists();
+        return $this->batchedCheck('is_in_use', fn () => $this->quotation()->exists());
     }
 
     public function uom()

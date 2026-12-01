@@ -24,12 +24,10 @@ class RoleController extends Controller
         if ($request->has('search')) {
             $query->where('name', 'like', '%' . $request->search . '%');
         }
-        $roles = $query->paginate(15)->withQueryString();
-
         $groupedPermissions = function () {
             // Dynamically extract all available permissions and group them by the prefix (module)
             // e.g., 'users.create', 'users.edit' becomes ['users' => ['create', 'edit']]
-            $allPermissions = Permission::orderBy('name')->get();
+            $allPermissions = Permission::orderBy('name')->get(['id', 'name']);
             $groupedPermissions = [];
 
             foreach ($allPermissions as $perm) {
@@ -59,8 +57,16 @@ class RoleController extends Controller
         };
 
         return Inertia::render('Roles/Index', [
-            'roles' => $roles,
-            'groupedPermissions' => $groupedPermissions,
+            'roles' => function () use ($query) {
+                $page = $query->paginate(15, ['id', 'name', 'code', 'level', 'status', 'guard_name', 'is_system']);
+                return [
+                    'data' => $page->items(),
+                    'current_page' => $page->currentPage(),
+                    'per_page' => $page->perPage(),
+                    'total' => $page->total(),
+                ];
+            },
+            'groupedPermissions' => Inertia::optional($groupedPermissions),
             'filters' => $request->only('search')
         ]);
     }
@@ -82,8 +88,8 @@ class RoleController extends Controller
     {
         // Return explicit explicitly bound permissions to populate the Edit modal instantly.
         return response()->json([
-            'role' => $role,
-            'permissions' => $role->permissions->pluck('name')->toArray()
+            'role' => $role->only(['id', 'name', 'code', 'description', 'level', 'status', 'is_system', 'guard_name']),
+            'permissions' => $role->permissions()->pluck('name')->all(),
         ]);
     }
 

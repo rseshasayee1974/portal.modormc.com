@@ -67,7 +67,6 @@ const props = withDefaults(
             selection_enabled: boolean;
             default_series: "NONE" | "B" | "P";
         };
-        batchingSettings?: any;
         payment_methods?: any[];
         sales_ledgers?: any[];
         concretePumpOptions?: any[];
@@ -95,13 +94,12 @@ const props = withDefaults(
             selection_enabled: true,
             default_series: "NONE" as const,
         }),
-        batchingSettings: () => ({}),
         payment_methods: () => [],
         sales_ledgers: () => [],
         concretePumpOptions: () => [],
     },
 );
-const dropdownData = computed(() => ({
+const dropdownData = (batch: any) => ({
     trucks: props.trucks,
     transporters: props.transporters,
     drivers: props.drivers,
@@ -113,7 +111,8 @@ const dropdownData = computed(() => ({
     loading_sites: props.loading_sites,
     payment_methods: props.payment_methods,
     sales_ledgers: props.sales_ledgers,
-}));
+    ...batch.dispatch_options,
+});
 const filters = ref({
     global: { value: null, matchMode: "contains" },
     status: { value: null, matchMode: "equals" },
@@ -156,20 +155,20 @@ const setBatchActiveTab = (batchId: number, tabIndex: number) => {
 
 const page = usePage();
 const canChooseInvoiceCopy = computed(() => page.props.can_choose_invoice_copy === true);
-const customSettings = page.props.custom_settings as any;
+const batchingSettings = computed(() => (page.props.custom_settings as any)?.batching ?? {});
 const isWeightMandatory = computed(
     () =>
-        customSettings?.batching?.weight_mandatory === undefined ||
-        customSettings?.batching?.weight_mandatory === 1 ||
-        customSettings?.batching?.weight_mandatory === true ||
-        customSettings?.batching?.weight_mandatory === "true" ||
-        customSettings?.batching?.weight_mandatory === "1",
+        batchingSettings.value.weight_mandatory === undefined ||
+        batchingSettings.value.weight_mandatory === 1 ||
+        batchingSettings.value.weight_mandatory === true ||
+        batchingSettings.value.weight_mandatory === "true" ||
+        batchingSettings.value.weight_mandatory === "1",
 );
 const isRefreshing = ref(false);
 
 // Fallback REST polling via Inertia reload
 const fetchBatchesFallback = () => {
-    router.reload();
+    router.reload({ only: ['batches', 'salesOrders', 'batchingSchedules', 'nextBatchNo', 'nextBatchNumbers'] });
 };
 
 const refreshBatches = async () => {
@@ -301,12 +300,25 @@ const entriesOptions = [
  * Always fetches fresh data from batches.show so the edit form always
  * has up-to-date materials, dispatch info, and salesOrder relationships.
  */
+const plantProfiles = import.meta.glob<typeof import('./calculations/default')>('./calculations/*.ts');
+
+async function prepareEditorBatch(batch: any) {
+    const loadProfile = plantProfiles[`./calculations/${batch.calculation_profile}.ts`] ?? plantProfiles['./calculations/default.ts'];
+    const [profile, moisture] = await Promise.all([
+        loadProfile(),
+        batch.modomines_moisture ? import('./calculations/modomines') : undefined,
+    ]);
+    return { ...batch, calculations: profile.default, moistureTargets: moisture?.moistureTargets };
+}
+
 const fetchBatchDetails = async (id: number) => {
     isLoadingBatch.value[id] = true;
     try {
-        const response = await axios.get(route("batches.show", id));
+        const response = await axios.get(route("batches.show", id), {
+            params: { include_product_options: 1, include_dispatch_options: 1 },
+        });
 
-        detailedBatches.value[id] = response.data;
+        detailedBatches.value[id] = await prepareEditorBatch(response.data);
     } catch (e) {
         console.error("Failed to fetch batch details:", e);
     } finally {
@@ -551,8 +563,8 @@ const batchSheetAction = async (batch: any, action: 'download' | 'print' | 'prev
         const findTable = () => document.querySelector<HTMLTableElement>(`table[data-batch-materials="${Number(batch.id)}"]`);
         let table = findTable();
         if (!table) {
-            const { data } = await axios.get(route('batches.show', batch.id));
-            exportBatch.value = data;
+            const { data } = await axios.get(route('batches.show', batch.id), { params: { include_product_options: 1 } });
+            exportBatch.value = await prepareEditorBatch(data);
             await nextTick();
             table = findTable();
         }
@@ -602,8 +614,10 @@ const {
 const refreshBatchRow = async (id: number) => {
     // console.log(`[Index.vue] refreshBatchRow called for batchId: ${id}`);
     try {
-        const response = await axios.get(route("batches.show", id));
-        const updatedBatch = response.data;
+        const response = await axios.get(route("batches.show", id), {
+            params: expandedBatchId.value === id ? { include_product_options: 1, include_dispatch_options: 1 } : {},
+        });
+        const { product_options, dispatch_options, ...updatedBatch } = response.data;
         // console.log('[Index.vue] Received updated batch data from DB:', updatedBatch);
 
         // 1. Update in localBatches using splice() to guarantee Vue reactivity
@@ -656,10 +670,11 @@ const refreshBatchRow = async (id: number) => {
         }
 
         // 2. Update detailedBatches with new object copy so reactive watchers trigger cleanly
-        detailedBatches.value = {
-            ...detailedBatches.value,
-            [id]: updatedBatch,
-        };
+        if (product_options && dispatch_options) {
+            detailedBatches.value[id] = await prepareEditorBatch({ ...updatedBatch, product_options, dispatch_options });
+        } else if (expandedBatchId.value !== id) {
+            detailedBatches.value[id] = updatedBatch;
+        }
         // console.log(`[Index.vue] Updated detailedBatches[${id}] reactively.`);
     } catch (e) {
         console.error("Failed to refresh batch row:", e);
@@ -839,9 +854,7 @@ const submitCancelDispatch = async () => {
 
 // ── Page Settings ────────────────────────────────────────────────────────────
 const hideBatchForm = computed(() => {
-    const value =
-        props.batchingSettings?.hide_batch_form ??
-        (page.props.custom_settings as any)?.batching?.hide_batch_form;
+    const value = batchingSettings.value.hide_batch_form;
     return value === true || value === 1 || value === "1" || value === "true";
 });
 
@@ -1038,8 +1051,8 @@ console.log(
                 <BatchCreateForm :key="batchFormKey" v-if="!hideBatchForm" :salesOrders="salesOrders" :trucks="trucks"
                     :batchingSchedules="batchingSchedules" :batchCreationSource="batchCreationSource"
                     :transporters="transporters" :drivers="drivers" :sales_executives="sales_executives"
-                    :products="products" :uoms="uoms" :unloading_sites="unloading_sites" :loading_sites="loading_sites"
-                    :taxes="taxes" :statuses="statuses" :nextBatchNo="nextBatchNo" :nextBatchNumbers="nextBatchNumbers"
+                    :uoms="uoms" :loading_sites="loading_sites"
+                    :statuses="statuses" :nextBatchNo="nextBatchNo" :nextBatchNumbers="nextBatchNumbers"
                     :batchSeriesSettings="batchSeriesSettings" :concretePumpOptions="concretePumpOptions"
                     :existingBatches="localBatches" @created="handleBatchCreated"
                     @offline-batch-added="handleOfflineBatchAdded" />
@@ -1991,14 +2004,14 @@ console.log(
                                                 <BatchEditForm @download-sheet="batchSheetAction($event, 'download')" v-if="
                                                     detailedBatches[
                                                     slotProps.data.id
-                                                    ]
+                                                    ]?.calculations
                                                 " :batch="detailedBatches[
                                                     slotProps.data.id
                                                 ]
                                                     " :customers="customers" :salesOrders="salesOrders"
                                                     :trucks="trucks" :transporters="transporters" :drivers="drivers"
                                                     :sales_executives="sales_executives
-                                                        " :products="products" :uoms="uoms" :statuses="statuses"
+                                                        " :products="detailedBatches[slotProps.data.id].product_options ?? products" :uoms="uoms" :statuses="statuses"
                                                     :loading_sites="loading_sites
                                                         " :concretePumpOptions="concretePumpOptions
                                                             " :existingBatches="localBatches
@@ -2074,7 +2087,7 @@ console.log(
                                                     ) &&
                                                     detailedBatches[
                                                     slotProps.data.id
-                                                    ]
+                                                    ]?.dispatch_options
                                                 " :key="'dispatch-' +
                                                     slotProps.data.id +
                                                     '-' +
@@ -2103,8 +2116,8 @@ console.log(
                                                                 detailedBatches[
                                                                     slotProps.data.id
                                                                 ].dispatch
-                                                                " :dropdownData="dropdownData" :drivers="drivers"
-                                                    :operators="operators" :sales_executives="sales_executives
+                                                                " :dropdownData="dropdownData(detailedBatches[slotProps.data.id])" :drivers="drivers"
+                                                    :operators="detailedBatches[slotProps.data.id].dispatch_options?.operators ?? operators" :sales_executives="sales_executives
                                                         " :settings="batchingSettings" :onSaved="handleBatchSaved"
                                                     @tripSaved="
                                                         handleBatchSaved
@@ -2768,7 +2781,7 @@ console.log(
             </form>
         </Dialog>
         <div v-if="exportBatch" hidden>
-            <BatchEditForm :batch="exportBatch" :products="products" :salesOrders="salesOrders" :uoms="uoms"
+            <BatchEditForm :batch="exportBatch" :products="exportBatch.product_options ?? products" :salesOrders="salesOrders" :uoms="uoms"
                 :trucks="trucks" :drivers="drivers" :customers="customers" :statuses="statuses" />
         </div>
     </AppLayout>

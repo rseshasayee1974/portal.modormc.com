@@ -26,7 +26,7 @@ function denied(callable $operation, int $status = 403): void {
 
 foreach ([
     'mm_permissions' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, guard_name TEXT, module TEXT, description TEXT, is_system INTEGER, created_at TEXT, updated_at TEXT',
-    'mm_roles' => 'id INTEGER PRIMARY KEY, name TEXT, code TEXT, guard_name TEXT, deleted_at TEXT',
+    'mm_roles' => 'id INTEGER PRIMARY KEY, name TEXT, code TEXT, guard_name TEXT, level INTEGER, status TEXT, is_system INTEGER, deleted_at TEXT',
     'mm_role_has_permissions' => 'permission_id INTEGER, role_id INTEGER, UNIQUE(permission_id, role_id)',
     'mm_model_has_permissions' => 'permission_id INTEGER, model_id INTEGER, model_type TEXT, UNIQUE(permission_id, model_id, model_type)',
     'mm_model_has_roles' => 'role_id INTEGER, model_id INTEGER, model_type TEXT',
@@ -64,18 +64,23 @@ $roleController = new class extends App\Http\Controllers\RoleController {
     protected function authorizeModule(string $action, ?string $module = null): void {}
 };
 $rolePage = $roleController->index(Request::create('/settings/roles'));
-$roleProps = (new ReflectionProperty(Inertia\Response::class, 'props'))->getValue($rolePage);
+$initialRequest = Request::create('/settings/roles', 'GET', [], [], [], ['HTTP_X_INERTIA' => 'true']);
+$initialProps = $rolePage->toResponse($initialRequest)->getData(true)['props'];
+checkAccess(isset($initialProps['roles']) && !isset($initialProps['groupedPermissions']), 'Role listing loaded editor permissions.');
 $partialRequest = Request::create('/settings/roles', 'GET', [], [], [], [
     'HTTP_X_INERTIA' => 'true',
     'HTTP_X_INERTIA_PARTIAL_COMPONENT' => 'Roles/Index',
     'HTTP_X_INERTIA_PARTIAL_DATA' => 'roles,filters',
 ]);
 DB::connection()->enableQueryLog();
-$partialProps = $rolePage->resolveProperties($partialRequest, $roleProps);
+$partialProps = $rolePage->toResponse($partialRequest)->getData(true)['props'];
 checkAccess(!array_key_exists('groupedPermissions', $partialProps), 'Role search resends permission matrix.');
-checkAccess(count(DB::getQueryLog()) === 0, 'Role search evaluates excluded permission queries.');
+checkAccess(!str_contains(implode(' ', array_column(DB::getQueryLog(), 'query')), 'mm_permissions'), 'Role search evaluates excluded permission queries.');
+DB::connection()->flushQueryLog();
+$partialRequest->headers->set('X-Inertia-Partial-Data', 'groupedPermissions');
+$roleProps = $rolePage->toResponse($partialRequest)->getData(true)['props'];
+checkAccess(!isset($roleProps['roles']) && !str_contains(implode(' ', array_column(DB::getQueryLog(), 'query')), 'mm_roles'), 'Permission request reloads role rows.');
 DB::connection()->disableQueryLog();
-$roleProps['groupedPermissions'] = app()->call($roleProps['groupedPermissions']);
 $reportGroups = array_filter(array_keys($roleProps['groupedPermissions']), fn ($label) => str_starts_with($label, 'Report: '));
 checkAccess(count($reportGroups) === $reportCount && isset($roleProps['groupedPermissions']['REPORT']), 'Role matrix missing report rows or REPORT permissions.');
 $ledgerPermission = DB::table('mm_permissions')->where('name', 'REPORT_LEDGER.VIEW')->value('id');

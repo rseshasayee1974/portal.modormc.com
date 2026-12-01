@@ -8,10 +8,17 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use App\Traits\ProtectsSystemItems;
 use App\Traits\PlantScoping;
 use App\Traits\TracksModelChanges;
+use App\Traits\BatchesAppendedChecks;
 
 class MixDesign extends Model
 {
-    use HasFactory, SoftDeletes, ProtectsSystemItems, PlantScoping, TracksModelChanges;
+    use HasFactory, SoftDeletes, ProtectsSystemItems, PlantScoping, TracksModelChanges, BatchesAppendedChecks;
+
+    /** No checks of its own: the batched collection covers its nested items. */
+    public static function batchedChecks(): array
+    {
+        return [];
+    }
 
     protected $table = 'mm_mix_designs';
 

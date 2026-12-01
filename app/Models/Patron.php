@@ -9,11 +9,12 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use App\Traits\ProtectsSystemItems;
 use App\Traits\PlantScoping;
+use App\Traits\BatchesAppendedChecks;
 use Illuminate\Support\Arr;
 
 class Patron extends Model
 {
-        use HasFactory, SoftDeletes, ProtectsSystemItems, PlantScoping, TracksModelChanges;
+        use HasFactory, SoftDeletes, ProtectsSystemItems, PlantScoping, TracksModelChanges, BatchesAppendedChecks;
     
     protected $table = 'mm_patrons';
 
@@ -251,7 +252,15 @@ class Patron extends Model
         return $prefix . str_pad($nextId, 4, '0', STR_PAD_LEFT);
     }
 
+    public static function batchedChecks(): array
+    {
+        return [
+            'is_in_use' => ['id', fn (array $ids) => PurchaseOrder::whereIn('vendor_id', $ids)->distinct()->pluck('vendor_id')->all()],
+        ];
+    }
+
      public function getIsInUseAttribute(): bool
     {
-        return \App\Models\PurchaseOrder::where('vendor_id', $this->id)->exists();    }
+        return $this->batchedCheck('is_in_use', fn () => \App\Models\PurchaseOrder::where('vendor_id', $this->id)->exists());
+    }
 }

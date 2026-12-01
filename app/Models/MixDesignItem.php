@@ -3,13 +3,14 @@
 namespace App\Models;
 
 use App\Traits\TracksModelChanges;
+use App\Traits\BatchesAppendedChecks;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class MixDesignItem extends Model
 {
-    use HasFactory, SoftDeletes, TracksModelChanges;
+    use HasFactory, SoftDeletes, TracksModelChanges, BatchesAppendedChecks;
 
     protected $table = 'mm_mix_design_items';
     protected $appends = ['used_in_batching'];
@@ -56,15 +57,28 @@ class MixDesignItem extends Model
     {
         // An item is considered used in active batching if any BatchMaterial references its product
         // and the associated Batch is not completed.
-        return \App\Models\BatchMaterial::where('product_id', $this->product_id)
-            ->whereHas('batch', function ($q) {
-                $q->whereIn('status', [
-                    \App\Models\Batch::STATUS_PLANNED,
-                    \App\Models\Batch::STATUS_LOADING,
-                    \App\Models\Batch::STATUS_DISPATCHED,
-                    \App\Models\Batch::STATUS_COMPLETED,
-                ]);
-            })
-            ->exists();
+        return $this->batchedCheck('used_in_batching', fn () => self::batchMaterialsInUse()
+            ->where('product_id', $this->product_id)
+            ->exists());
+    }
+
+    public static function batchedChecks(): array
+    {
+        return [
+            'used_in_batching' => ['product_id', fn (array $ids) => self::batchMaterialsInUse()
+                ->whereIn('product_id', $ids)->distinct()->pluck('product_id')->all()],
+        ];
+    }
+
+    private static function batchMaterialsInUse()
+    {
+        return \App\Models\BatchMaterial::whereHas('batch', function ($q) {
+            $q->whereIn('status', [
+                \App\Models\Batch::STATUS_PLANNED,
+                \App\Models\Batch::STATUS_LOADING,
+                \App\Models\Batch::STATUS_DISPATCHED,
+                \App\Models\Batch::STATUS_COMPLETED,
+            ]);
+        });
     }
 }

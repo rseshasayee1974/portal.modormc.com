@@ -7,6 +7,8 @@ use Inertia\Middleware;
 use App\Models\EntityUser;
 use App\Models\Entity;
 use App\Models\Plant;
+use App\Support\NavigationCache;
+use Inertia\Inertia;
 
 class HandleInertiaRequests extends Middleware
 {
@@ -115,18 +117,28 @@ class HandleInertiaRequests extends Middleware
         $tenantRoleName = $activeRole ? $activeRole->name : $user?->getRoleNames()->first();
         $tenantRoleCode = $activeRole ? $activeRole->code : $user?->getRoleCode()->first();
         
-        $tenantPermissions = collect();
-        if ($activeRole) {
-            $tenantPermissions = $activeRole->permissions->pluck('name');
-            if ($user) {
-                $tenantPermissions = $tenantPermissions->merge($user->getDirectPermissions()->pluck('name'))->unique()->values();
-            }
-        } elseif (!$activeEntityId || $user?->isSystemAdmin()) {
-            $tenantPermissions = $user ? $user->getAllPermissions()->pluck('name') : collect();
-        }
+        // Permissions and menus only change when roles, assignments or menus change,
+        // so they are cached per context and sent to the browser once (see NavigationCache).
+        $navigationContext = NavigationCache::contextKey([
+            $user?->id, $activeEntityId, $activePlantId, $activeRole?->id, $systemAdmin, (bool) $contextFullAccess,
+        ]);
 
-        $menus = function () use ($user, $tenantPermissions, $contextFullAccess) {
+        $permissionList = fn () => NavigationCache::remember('permissions', $navigationContext, function () use ($user, $activeRole, $activeEntityId, $contextFullAccess) {
+            $tenantPermissions = collect();
+            if (!$contextFullAccess && $activeRole) {
+                $tenantPermissions = $activeRole->permissions->pluck('name');
+                if ($user) {
+                    $tenantPermissions = $tenantPermissions->merge($user->getDirectPermissions()->pluck('name'))->unique();
+                }
+            } elseif (!$contextFullAccess && !$activeEntityId && $user) {
+                $tenantPermissions = $user->getAllPermissions()->pluck('name');
+            }
+            return $tenantPermissions->values()->all();
+        });
+
+        $menus = fn () => NavigationCache::remember('menus', $navigationContext, function () use ($user, $permissionList, $contextFullAccess) {
             if (!$user) return [];
+            $tenantPermissions = collect($permissionList());
             $isSuper = $user->isSystemAdmin();
             $reportPermissions = app(\App\Services\Reports\ReportPermissions::class)->matrix();
             $reportMenuAllowed = function ($item) use ($reportPermissions) {
@@ -197,11 +209,16 @@ class HandleInertiaRequests extends Middleware
                 })
                 ->values();
 
-            return [
+            // Store plain data, not Eloquent models; objects keep sidebar_nav keyed by parent id.
+            return json_decode(json_encode([
                 'top_nav' => $topNav,
                 'sidebar_nav' => $sideNav,
-            ];
-        };
+            ]));
+        });
+
+        $sendOnce = fn (string $name, callable $value) => Inertia::once($value)
+            ->as("{$name}.{$navigationContext}")
+            ->until(NavigationCache::TTL_SECONDS);
 
         return [
             ...parent::share($request),
@@ -240,9 +257,9 @@ class HandleInertiaRequests extends Middleware
             'can_choose_invoice_copy' => $contextAdministrator,
             'user_role'        => $tenantRoleName,
             'user_code'        => $tenantRoleCode,
-            'user_permissions' => $tenantPermissions,
+            'user_permissions' => $sendOnce('user_permissions', $permissionList),
             ...$this->documentFormProps($request, $activePlantId),
-            'menus'            => $menus,
+            'menus'            => $sendOnce('menus', $menus),
             'plants_count'     => $plantsCount,
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
@@ -279,8 +296,6 @@ class HandleInertiaRequests extends Middleware
         $fields = match ($module) {
             'INWARD' => $weightFields,
             'PURCHASE_ORDER' => ['new_weight', 'newweight'],
-            'BATCH' => [...$weightFields, 'weight_mandatory', 'default_transport', 'hide_batch_form',
-                'actual_consumption_variation', 'actual_variation_limit', 'sheet_upload', 'target_to_actual'],
             'QUOTATION' => ['quote_validity'],
             default => [],
         };

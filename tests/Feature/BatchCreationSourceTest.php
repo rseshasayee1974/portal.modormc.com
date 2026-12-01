@@ -33,11 +33,36 @@ class BatchCreationSourceTest extends TestCase
         ]);
     }
 
-    private function mode(string $source): void
+    private function mode(string $source, array $settings = []): void
     {
         DB::table('mm_custom_settings')->updateOrInsert(['plant_id' => 1, 'module_name' => 'batching'], [
-            'settings' => json_encode(['batch_creation_source' => $source]),
+            'settings' => json_encode(['batch_creation_source' => $source] + $settings),
         ]);
+    }
+
+    public function test_partial_list_requests_load_schedules_only_for_schedule_enabled_plants(): void
+    {
+        DB::statement("ALTER TABLE mm_concrete_batching_schedules ADD schedule_date TEXT DEFAULT '2026-10-09'");
+        DB::statement("ALTER TABLE mm_concrete_batching_schedules ADD batching_time TEXT DEFAULT '08:00'");
+        $controller = new class extends \App\Http\Controllers\BatchController {
+            protected function authorizeModule(string $action, ?string $module = null): void {}
+        };
+        $request = \Illuminate\Http\Request::create('/orders/batches');
+        $request->headers->add(['X-Inertia' => 'true', 'X-Inertia-Partial-Component' => 'Batches/Index',
+            'X-Inertia-Partial-Data' => 'batchCreationSource,batchingSchedules,custom_settings,batchingSettings']);
+        foreach (['sales_order', 'batch_schedule', 'both'] as $mode) {
+            $this->mode($mode, ['weight_mandatory' => 0, 'invoice_quantity_basis' => 'delivered_qty']);
+            $props = $controller->index()->toResponse($request)->getData(true)['props'];
+            $this->assertSame(['weight_mandatory' => 0, 'invoice_quantity_basis' => 'delivered_qty'], $props['custom_settings']['batching']);
+            $this->assertArrayNotHasKey('batchingSettings', $props);
+            $this->assertSame($mode, $props['batchCreationSource']);
+            $this->assertArrayNotHasKey('products', $props);
+            if ($mode === 'sales_order') {
+                $this->assertArrayNotHasKey('batchingSchedules', $props);
+            } else {
+                $this->assertSame([1], array_column($props['batchingSchedules'], 'id'));
+            }
+        }
     }
 
     private function validateBatch(array $data = []): array
@@ -96,11 +121,12 @@ class BatchCreationSourceTest extends TestCase
 
     public function test_store_links_schedule_sales_order_to_batch_and_draft_dispatch(): void
     {
-        $this->mode('both');
+        $this->mode('both', ['default_batch_series' => 'B']);
         DB::statement('CREATE TABLE mm_plants (id INTEGER PRIMARY KEY)');
         DB::table('mm_plants')->insert(['id' => 1]);
-        DB::statement('CREATE TABLE mm_batches (id INTEGER PRIMARY KEY AUTOINCREMENT, plant_id INTEGER, sales_order_id INTEGER, batch_no INTEGER, batch_size REAL, status INTEGER, shift TEXT, deleted_at TEXT, created_at TEXT, updated_at TEXT)');
-        DB::statement('CREATE TABLE mm_batch_materials (id INTEGER PRIMARY KEY, plant_id INTEGER, batch_id INTEGER, deleted_at TEXT, updated_at TEXT)');
+        DB::statement('CREATE TABLE mm_batches (id INTEGER PRIMARY KEY AUTOINCREMENT, plant_id INTEGER, sales_order_id INTEGER, batch_no INTEGER, batch_size REAL, posted_stock TEXT, status INTEGER, shift TEXT, deleted_at TEXT, created_at TEXT, updated_at TEXT)');
+        DB::statement('CREATE TABLE mm_batch_materials (id INTEGER PRIMARY KEY, plant_id INTEGER, batch_id INTEGER, product_id INTEGER, deleted_at TEXT, updated_at TEXT)');
+        DB::statement('CREATE TABLE mm_batch_material_actuals (id INTEGER PRIMARY KEY, plant_id INTEGER, batch_id INTEGER, product_id INTEGER, deleted_at TEXT)');
         DB::statement('CREATE TABLE mm_machines (id INTEGER PRIMARY KEY)');
         DB::table('mm_machines')->insert([['id' => 10], ['id' => 11]]);
         DB::statement('CREATE TABLE mm_dispatches (id INTEGER PRIMARY KEY AUTOINCREMENT, sales_order_id INTEGER, batch_id INTEGER, plant_id INTEGER, customer_id INTEGER, mixdesign_id INTEGER, unload_site_id INTEGER, load_site_id INTEGER, uom_id INTEGER, truck_id INTEGER, transport_id INTEGER, driver_id INTEGER, operator_id INTEGER, sales_executive_id INTEGER, concrete_pump TEXT, empty_weight_truck REAL, loaded_weight_truck REAL, net_weight REAL, empty_time TEXT, load_time TEXT, dispatch_status TEXT, prefix TEXT, dispatch_no TEXT, dispatch_time TEXT, delivered_qty REAL, load_rate REAL, load_tax_id INTEGER, load_untax_amount REAL, load_tax_amount REAL, load_total_amount REAL, created_at TEXT, updated_at TEXT, deleted_at TEXT)');

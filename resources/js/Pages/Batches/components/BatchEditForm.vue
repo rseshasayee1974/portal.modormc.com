@@ -33,11 +33,11 @@ import { usePermissions } from '@/Composables/usePermissions';
 import BatchSheetUploader from './BatchSheetUploader.vue';
 import BatchSheetReview from './BatchSheetReview.vue';
 
-import standardCalculations from '../calculations/default';
-import { moistureTargets } from '../calculations/modomines';
+import type standardCalculations from '../calculations/default';
+import type { moistureTargets as calculateMoisture } from '../calculations/modomines';
 
-const plantCalculations = import.meta.glob<typeof standardCalculations>('../calculations/*.ts', { eager: true, import: 'default' });
-const calculations = computed(() => plantCalculations[`../calculations/${props.batch?.calculation_profile}.ts`] ?? standardCalculations);
+const calculations = computed<typeof standardCalculations>(() => props.batch.calculations);
+const moistureTargets = computed<typeof calculateMoisture | undefined>(() => props.batch.moistureTargets);
 interface BatchMaterial {
     id?: number;
     product_id: number | null;
@@ -946,9 +946,9 @@ const liveRun = computed(() => {
         }
         return { productId, name: item.material_name, batchTarget: item.target_qty, group, designRate, moisture, absorption };
     });
-    if (props.batch?.modomines_moisture && form.moisture_contents.length) {
+    if (moistureTargets.value && form.moisture_contents.length) {
         const corrections = new Map<number, number>();
-        const corrected = moistureTargets(materials, size, size, (id, delta) => corrections.set(id, delta));
+        const corrected = moistureTargets.value(materials, size, size, (id, delta) => corrections.set(id, delta));
         const fmt = targetNumber.format;
         for (const item of materials) {
             const lines = steps.get(item.productId)!;
@@ -989,12 +989,12 @@ watch([() => props.batch?.id, liveRun], ([, run]) => {
 
 const fullRunQuantities = computed(() => {
     const materials = moistureMaterialsForCalculation.value;
-    return materials && moistureTargets(materials, mixerCapacity.value, mixerCapacity.value).targets;
+    return materials && moistureTargets.value?.(materials, mixerCapacity.value, mixerCapacity.value).targets;
 });
 
 const batchMoistureResult = computed(() => {
     const materials = moistureMaterialsForCalculation.value;
-    return materials && moistureTargets(materials, Number(form.batch_size), mixerCapacity.value);
+    return materials && moistureTargets.value?.(materials, Number(form.batch_size), mixerCapacity.value);
 });
 
 const correctedBatchQuantities = computed(() => batchMoistureResult.value?.targets);

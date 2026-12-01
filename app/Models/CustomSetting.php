@@ -7,7 +7,6 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Schema;
 
 class CustomSetting extends Model
 {
@@ -54,9 +53,10 @@ class CustomSetting extends Model
         $this->attributes['module_id'] = $value;
     }
 
-    public static function batchCreationSource($plantId): string
+    public static function batchCreationSource($plantId, ?array $settings = null): string
     {
-        $source = self::getForModule($plantId, 'batching')['batch_creation_source'] ?? 'sales_order';
+        $settings ??= self::getForModule($plantId, 'batching');
+        $source = $settings['batch_creation_source'] ?? 'sales_order';
 
         return in_array($source, ['sales_order', 'batch_schedule', 'both'], true) ? $source : 'sales_order';
     }
@@ -97,12 +97,8 @@ class CustomSetting extends Model
 
     public static function getForModule($plantId, $moduleName)
     {
-        $moduleNameColumn = Schema::hasColumn('mm_custom_settings', 'module_name')
-            ? 'module_name'
-            : 'module_name';
-
         return self::where('plant_id', $plantId)
-            ->whereRaw('LOWER(TRIM(' . $moduleNameColumn . ')) = ?', [strtolower(trim($moduleName))])
+            ->whereRaw('LOWER(TRIM(module_name)) = ?', [strtolower(trim($moduleName))])
             ->first()?->settings ?? [];
     }
 

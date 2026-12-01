@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Services\Mobile\QuotationCalculator;
 use App\Traits\LogsPushNotifications;
 use App\Traits\PlantScoping;
+use App\Traits\BatchesAppendedChecks;
 use App\Traits\TracksModelChanges;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -14,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 
 class Quotation extends Model
 {
-    use HasFactory, LogsPushNotifications, PlantScoping, SoftDeletes, TracksModelChanges;
+    use HasFactory, LogsPushNotifications, PlantScoping, SoftDeletes, TracksModelChanges, BatchesAppendedChecks;
 
     protected $table = 'mm_quotations';
 
@@ -279,9 +280,16 @@ class Quotation extends Model
         ]);
     }
 
+    public static function batchedChecks(): array
+    {
+        return [
+            'is_in_use' => ['id', fn (array $ids) => QuotationItem::whereIn('quotation_id', $ids)->distinct()->pluck('quotation_id')->all()],
+        ];
+    }
+
     public function getIsInUseAttribute(): bool
     {
-        return $this->items()->exists();
+        return $this->batchedCheck('is_in_use', fn () => $this->items()->exists());
     }
 
     public function getEncryptedIdAttribute()
