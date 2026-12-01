@@ -162,6 +162,7 @@ class HandleInertiaRequests extends Middleware
                     if ($reportAllowed !== null) return $reportAllowed;
 
                     if ($contextFullAccess) return true;
+                    if ($item->alias === 'quality-raw-material-sample' && !isset($permissionIndex['qc_test.create'])) return false;
                    
                     if (!$item->permission_name) return true;
                     return isset($permissionIndex[strtolower($item->permission_name)]);

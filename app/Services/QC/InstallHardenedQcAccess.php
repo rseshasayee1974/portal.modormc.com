@@ -31,6 +31,7 @@ class InstallHardenedQcAccess
      * alias => [title, link, permission, icon, ordering]
      */
     public const MENUS = [
+        'quality-raw-material-sample' => ['New Raw Material Sample', 'quality/raw-material/samples/create', 'QC_SAMPLE.CREATE', 'BeakerIcon', 12],
         'quality-lab-equipment' => ['Lab Equipment', 'quality/configuration/lab-equipment', 'QC_EQUIPMENT.VIEW', 'WrenchScrewdriverIcon', 6],
         'quality-testing-due' => ['Testing Due Board', 'quality/hardened/due', 'QC_TEST.VIEW', 'CalendarIcon', 3],
         'quality-curing-board' => ['Curing Board', 'quality/hardened/curing', 'QC_CURING.VIEW', 'CubeTransparentIcon', 7],
@@ -95,21 +96,24 @@ class InstallHardenedQcAccess
         }
     }
 
-    public static function installMenus(): void
+    public static function installMenus(?array $aliases = null): void
     {
         if (!Schema::hasTable('mm_menus')) {
             return;
         }
 
         $parent = DB::table('mm_menus')->where('menutype', 1)->whereNull('deleted_at')
-            ->where(fn ($q) => $q->where('alias', 'quality')->orWhere('id', 100))
+            ->where(fn ($q) => $q->whereIn('alias', ['quality', 'quality-control'])
+                ->orWhere('link', 'quality/dashboard')->orWhere('id', 100))
             ->orderByRaw("alias = 'quality' desc")
+            ->orderByRaw("id = 100 asc")
             ->value('id');
         if (!$parent) {
             return;
         }
 
-        foreach (self::MENUS as $alias => [$title, $link, $permission, $icon, $order]) {
+        $menus = $aliases === null ? self::MENUS : array_intersect_key(self::MENUS, array_flip($aliases));
+        foreach ($menus as $alias => [$title, $link, $permission, $icon, $order]) {
             $data = [
                 'menutype' => 2, 'title' => $title, 'alias' => $alias, 'link' => $link,
                 'icon' => $icon, 'published' => 1, 'parent_id' => $parent, 'level' => 1,

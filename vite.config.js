@@ -30,6 +30,7 @@ export default defineConfig({
     build: {
         minify: 'terser',
         terserOptions: {
+            maxWorkers: 2,
             compress: {
                 drop_console: true,
                 drop_debugger: true,
