@@ -14,7 +14,10 @@ Created: 2026-10-31 09:25:14 Asia/Calcutta (UTC+05:30)
     $precision = $report['precisions'];
     $format = fn ($value, $column = null) => is_string($value) ? $value : ($value === null ? '-' : number_format((float) $value, $precision[$column] ?? 0, '.', ''));
     $formatDecimal = fn ($value) => is_numeric($value) ? number_format((float) $value, 2, '.', '') : $value;
-    $formatPercentage = fn ($value) => $formatDecimal($value) ?? '-';
+    $formatPercentage = static function (float $value): string {
+        $rounded = number_format($value, 2, '.', '');
+        return str_ends_with($rounded, '0') ? substr($rounded, 0, -1) : $rounded;
+    };
     $plantSerial = (new \App\Services\BatchSheet\Drivers\JayadhityaGroupsPlant739Driver)->getPlantSerial();
     $left = [['Batch Number', $batch->batch_no], ['Batch Date', $batchDate?->format('d-m-Y')],
         ['Batch Start Time', $batch->start_time?->format('H:i:s')], ['Batch End Time', $batch->end_time?->format('H:i:s')],

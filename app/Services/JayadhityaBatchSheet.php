@@ -68,7 +68,7 @@ class JayadhityaBatchSheet
             }
             $display = self::materialDisplay($column, (string) $material->product?->category?->name);
             $group = $display['group'];
-            $precisions[$column] = $display['precision'];
+            $precisions[$column] = $group === 'Silica' ? 1 : $display['precision'];
             if (! in_array($column, $groups[$group], true)) {
                 $groups[$group][] = $column;
                 $columns[] = $column;
@@ -233,7 +233,9 @@ class JayadhityaBatchSheet
             $data['columns'][] = $column;
             $data['labels'][$column] = $alias ?: mb_strtoupper($name);
             $data['targets'][$column] = (float) ($meta['target'] ?? $storedTargets[$column] ?? 0);
-            $group = self::materialDisplay($source, (string) $material?->product?->category?->name)['group'];
+            $materialDisplay = self::materialDisplay($source, (string) $material?->product?->category?->name);
+            $group = $materialDisplay['group'];
+            $data['precisions'][$column] = $group === 'Silica' ? 1 : $materialDisplay['precision'];
             $last = array_key_last($data['group_spans']);
             if ($last !== null && $data['group_spans'][$last]['name'] === $group) {
                 $data['group_spans'][$last]['span']++;
@@ -251,6 +253,12 @@ class JayadhityaBatchSheet
             }
             if (count($row) !== count($data['columns']) + 1) continue;
             $values = array_combine($data['columns'], array_slice($row, 1));
+            foreach ($values as $column => $value) {
+                $precision = $data['precisions'][$column];
+                if (is_numeric($value) && ($precision === 1 || ($label === 'Total Actual' && $precision === 0))) {
+                    $values[$column] = (float) $value;
+                }
+            }
             if ($label === 'Target Qty per CBM') {
                 $data['recipe'] = $data['recipe_rows'][0] = $values;
             } elseif (str_starts_with($label, 'Actual Qty per ')) {

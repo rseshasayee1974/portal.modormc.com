@@ -1742,11 +1742,7 @@ console.log('test');
                                                     </th>
                                                     <td v-for="(item, index) in form.materials" :key="index"
                                                         class="border-r border-slate-200 px-3 py-2">
-                                                        <span v-if="props.batch?.modomines_moisture && row.field === 'consumption_moisture_percentage' && materialDisplay(item)?.supports_moisture"
-                                                            class="block text-center text-xs tabular-nums">
-                                                            {{ inlineReadings.find(r => r.product_id === Number(item.product_id))?.consumption_moisture_percentage.toFixed(2) }}
-                                                        </span>
-                                                        <BaseInputNumber v-else-if="item.product_id && materialDisplay(item)?.supports_moisture"
+                                                        <BaseInputNumber v-if="item.product_id && materialDisplay(item)?.supports_moisture"
                                                             :modelValue="inlineReadings.find(r => r.product_id === Number(item.product_id))?.[row.field]"
                                                             @input="updateMoisture(Number(item.product_id), row.field, $event.value)"
                                                             @update:modelValue="updateMoisture(Number(item.product_id), row.field, $event)"

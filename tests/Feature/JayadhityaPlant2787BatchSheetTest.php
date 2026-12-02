@@ -63,6 +63,69 @@ class JayadhityaPlant2787BatchSheetTest extends TestCase
         $this->assertStringContainsString('Individual mixer-cycle readings are unavailable.', $html);
     }
 
+    public function test_silica_weights_print_with_one_decimal_place(): void
+    {
+        $batch = JayadhityaPlant2787Fixture::batch();
+        $material = new \App\Models\BatchMaterial(['product_id' => 77, 'material_name' => 'Silica - Run 1', 'target_qty' => 0, 'actual_qty' => 2.36]);
+        $batch->setRelation('materials', collect([$material->setRelation('product', null)]));
+        $editor = [
+            'columns' => ['Material', 'Silica'], 'materials' => [['id' => 77, 'target' => 0]],
+            'rows' => [['Target Qty per CBM', '0.00'], ['Run 1 Actual', '2.360'], ['Total Actual', '2.360']],
+            'productionQty' => 6, 'runSize' => 1,
+        ];
+        foreach (['jayadhitya_groups', 'jayadhitya_plant2787'] as $template) {
+            foreach ([null, $editor] as $display) {
+                $html = view('pdfs.batches.'.$template, ['batch' => $batch, 'materialsDisplay' => $display])->render();
+                $doc = new \DOMDocument;
+                @$doc->loadHTML($html);
+                $xpath = new \DOMXPath($doc);
+                $this->assertSame('2.4', $xpath->evaluate('string(//tr[@data-row="actual"][1]/td[1])'));
+                $this->assertStringContainsString('>0.0</td>', $html);
+            }
+        }
+    }
+
+    public function test_material_totals_print_rounded_kilograms_from_the_editor(): void
+    {
+        $batch = JayadhityaPlant2787Fixture::batch();
+        $display = [
+            'columns' => ['Material', 'MSAND 1', 'CEMENT 2', 'WATER', 'Crushed Ice'],
+            'materials' => [['id' => 1, 'target' => 999.5], ['id' => 4, 'target' => 80.2],
+                ['id' => 6, 'target' => 130.75], ['target' => 0]],
+            'rows' => [['Total Actual', '998.49', '81.50', '129.00', '0.60']],
+            'productionQty' => 6, 'runSize' => 1,
+        ];
+        foreach (['jayadhitya_groups', 'jayadhitya_plant2787'] as $template) {
+            $html = view('pdfs.batches.'.$template, ['batch' => $batch, 'materialsDisplay' => $display])->render();
+            $doc = new \DOMDocument;
+            @$doc->loadHTML($html);
+            $xpath = new \DOMXPath($doc);
+            foreach (['Set' => ['1000', '80', '131', '0'], 'Actual' => ['998', '82', '129', '1']] as $type => $expected) {
+                $attribute = 'total-'.strtolower($type);
+                $cells = $xpath->query("//tr[@data-row='$attribute' or preceding-sibling::tr[1]/td[normalize-space()='Total $type Weight in kg']]/td");
+                $this->assertSame($expected, array_map(fn ($cell) => trim($cell->textContent), iterator_to_array($cells)));
+            }
+        }
+    }
+
+    public function test_percentage_difference_keeps_significant_hundredths(): void
+    {
+        $display = [
+            'columns' => ['Material', 'Sand', 'Cement', 'Water', 'Ice'],
+            'materials' => array_fill(0, 4, ['target' => 100]),
+            'rows' => [['Total Actual', '100', '100.20', '100.26', '99.74']],
+            'productionQty' => 6, 'runSize' => 1,
+        ];
+        $html = view('pdfs.batches.jayadhitya_groups', [
+            'batch' => JayadhityaPlant2787Fixture::batch(), 'materialsDisplay' => $display,
+        ])->render();
+        $doc = new \DOMDocument;
+        @$doc->loadHTML($html);
+        $cells = (new \DOMXPath($doc))->query('//tr[td="Difference in Percentage"]/following-sibling::tr[1]/td');
+        $this->assertSame(['0.0', '0.2', '0.26', '-0.26'], array_map(fn ($cell) => trim($cell->textContent), iterator_to_array($cells)));
+        $this->assertStringContainsString('Total Mass Difference in Percentage : 0.05', $html);
+    }
+
     public function test_other_plant_keeps_existing_layout(): void
     {
         $batch = JayadhityaPlant2787Fixture::batch();
