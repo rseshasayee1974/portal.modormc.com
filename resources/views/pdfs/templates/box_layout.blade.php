@@ -11,7 +11,6 @@
     $copyType = $copy_type ?? 'ORIGINAL';
 
     $isPdf = $is_pdf ?? false;
-    $uppercaseInvoice = $data['is_sales_invoice'] ?? in_array(request()->route('module'), ['invoices', 'gst_invoices'], true);
     $isDownload = request()->route('action') === 'download' || $isPdf;
 
     // DRY Helper: Resolve Asset Path
@@ -59,9 +58,6 @@
             .inv-root { border: 2px solid #000 !important; }
         }
         body { 
-            @if ($uppercaseInvoice)
-                text-transform: uppercase;
-            @endif
             font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; 
             color: #000; 
             font-size: 8.5pt; 
@@ -141,6 +137,7 @@
         .summary-subtable tr:last-child td { border-bottom: none; }
 
         .terms-block { border-right: 1.5px solid #000; width: 60%; padding: 5px 6px; vertical-align: top; font-size: 7pt; line-height: 1.25; }
+        .capitalize { text-transform: capitalize; }
         .bank-block { width: 40%; padding: 5px 6px; vertical-align: top; font-size: 7.5pt; line-height: 1.3; }
 
         .footer-table { width: 100%;
@@ -153,7 +150,7 @@
     </style>
 </head>
 <body>
-    @includeWhen($data['is_sales_invoice'] ?? false, 'pdfs.partials._invoice_page_footer', ['document' => $data['invoice'] ?? null, 'uppercaseFooter' => $uppercaseInvoice])
+    @includeWhen($data['is_sales_invoice'] ?? false, 'pdfs.partials._invoice_page_footer', ['document' => $data['invoice'] ?? null])
 @include('pdfs.partials._print_actions')
 <div class="inv-root">
     @include('pdfs.partials._brand_header', [
@@ -196,16 +193,16 @@
         <tr>
             <td class="block-td">
                 @if($pdfSettings['address'] ?? true)
-                    @if($hasValue($data['company']['address'] ?? null)) <div>{{ $data['company']['address'] }}</div> @endif
+                    @if($hasValue($data['company']['address'] ?? null)) <div class="capitalize">{{ $data['company']['address'] }}</div> @endif
                     @php $compCityPin = $formatCityPin($data['company']['city'] ?? '', $data['company']['pin'] ?? ''); @endphp
-                    @if($compCityPin !== '') <div>{{ $compCityPin }}</div> @endif
+                    @if($compCityPin !== '') <div class="capitalize">{{ $compCityPin }}</div> @endif
                     @if($hasValue($data['company']['phone'] ?? null)) <div>Mobile Number : {{ $data['company']['phone'] }}</div> @endif
                 @endif
                 @if(($pdfSettings['gstin'] ?? true) && $hasValue($data['company']['gstin'] ?? null))
                     <div>GSTIN : <strong>{{ $data['company']['gstin'] }}</strong></div>
                 @endif
                 @if($pdfSettings['address'] ?? true)
-                    @if($hasValue($data['company']['state'] ?? null)) <div>STATE : {{ strtoupper($data['company']['state']) }}</div> @endif
+                    @if($hasValue($data['company']['state'] ?? null)) <div class="capitalize">State : {{ $data['company']['state'] }}</div> @endif
                     @if($hasValue($data['company']['state_code'] ?? null)) <div>STATE CODE : {{ $data['company']['state_code'] }}</div> @endif
                     @if($hasValue($data['company']['pan'] ?? null)) <div>PAN : {{ $data['company']['pan'] }}</div> @endif
                     @if($hasValue($data['company']['msme_no'] ?? null)) <div>MSME/Udyam No : {{ $data['company']['msme_no'] }}</div> @endif
@@ -220,9 +217,9 @@
                         $plantState = $data['company']['plant_state'] ?? $data['company']['state'] ?? '';
                         $plantCityPin = $formatCityPin($plantCity, $plantPin);
                     @endphp
-                    @if($hasValue($plantAddr)) <div>{{ $plantAddr }}</div> @endif
-                    @if($plantCityPin !== '') <div>{{ $plantCityPin }}</div> @endif
-                    @if($hasValue($plantState)) <div>{{ strtoupper($plantState) }}</div> @endif
+                    @if($hasValue($plantAddr)) <div class="capitalize">{{ $plantAddr }}</div> @endif
+                    @if($plantCityPin !== '') <div class="capitalize">{{ $plantCityPin }}</div> @endif
+                    @if($hasValue($plantState)) <div class="capitalize">{{ $plantState }}</div> @endif
                 @endif
             </td>
             <td class="block-td">
@@ -256,13 +253,13 @@
             <td class="block-td">
                 @if($pdfSettings['bill_to'] ?? true)
                     @if($hasValue($data['bill_to']['name'] ?? null))
-                        <div style="font-weight: bold; text-transform: uppercase;">{{ $data['bill_to']['name'] }}</div>
+                        <div class="capitalize" style="font-weight: bold;">{{ $data['bill_to']['name'] }}</div>
                     @endif
                     @if($hasValue($data['bill_to']['address'] ?? null))
-                        <div>{{ $data['bill_to']['address'] }}</div>
+                        <div class="capitalize">{{ $data['bill_to']['address'] }}</div>
                     @endif
                     @php $billCityPin = $formatCityPin($data['bill_to']['city'] ?? '', $data['bill_to']['pin'] ?? ''); @endphp
-                    @if($billCityPin !== '') <div>{{ $billCityPin }}</div> @endif
+                    @if($billCityPin !== '') <div class="capitalize">{{ $billCityPin }}</div> @endif
                     @if(($pdfSettings['gstin'] ?? true) && $hasValue($data['bill_to']['gstin'] ?? null))
                         <div style="margin-top: 2px;">GSTIN : <strong>{{ $data['bill_to']['gstin'] }}</strong></div>
                     @endif
@@ -271,13 +268,13 @@
             <td class="block-td">
                 @if($pdfSettings['ship_to'] ?? true)
                     @if($hasValue($data['ship_to']['name'] ?? null))
-                        <div style="font-weight: bold; text-transform: uppercase;">{{ $data['ship_to']['name'] }}</div>
+                        <div class="capitalize" style="font-weight: bold;">{{ $data['ship_to']['name'] }}</div>
                     @endif
                     @if($hasValue($data['ship_to']['address'] ?? null))
-                        <div>{{ $data['ship_to']['address'] }}</div>
+                        <div class="capitalize">{{ $data['ship_to']['address'] }}</div>
                     @endif
                     @php $shipCityPin = $formatCityPin($data['ship_to']['city'] ?? '', $data['ship_to']['pin'] ?? ''); @endphp
-                    @if($shipCityPin !== '') <div>{{ $shipCityPin }}</div> @endif
+                    @if($shipCityPin !== '') <div class="capitalize">{{ $shipCityPin }}</div> @endif
                     {{-- @if(($pdfSettings['gstin'] ?? true) && $hasValue($data['ship_to']['gstin'] ?? null))
                         <div style="margin-top: 2px;">GSTIN : <strong>{{ $data['ship_to']['gstin'] }}</strong></div>
                     @endif --}}
@@ -459,7 +456,7 @@
             }
         }
         $rawGrandWords = !empty($data['meta']['total_words']) ? $data['meta']['total_words'] : \App\Services\PrintDataFormatter::numberToWords($data['totals']['grand_total'], 'INR');
-        $cleanGrandWords = preg_replace('/^(Rupees|Rs\.?)\s*/i', '', $rawGrandWords);
+        $amountWords = static fn ($words) => mb_strtolower(preg_replace('/^(Rupees|Rs\.?)\s*/i', '', $words));
     @endphp
     @if ($pdfSettings['show_totals'] ?? ($pdfSettings['amount'] ?? true))
     <table class="totals-table">
@@ -478,10 +475,10 @@
                             @php
                                 $lbl = str_contains($tl['label'], '@') ? $tl['label'] : preg_replace('/^(CGST|SGST|IGST)\s+(\d+)/i', '$1@ $2', $tl['label']);
                             @endphp
-                            <div>{{ $lbl }} {{ str_replace('Rupees ', 'Rs. ', \App\Services\PrintDataFormatter::numberToWords($tl['amount'], 'INR')) }}</div>
+                            <div>{{ $lbl }} Rs. {{ $amountWords(\App\Services\PrintDataFormatter::numberToWords($tl['amount'], 'INR')) }}</div>
                         @endif
                     @endforeach
-                    <div style="margin-top: 3px;">Grand Total <strong>Rs. {{ $cleanGrandWords }}</strong></div>
+                    <div style="margin-top: 3px;">Grand Total <strong>Rs. {{ $amountWords($rawGrandWords) }}</strong></div>
                 @endif
             </td>
             <td style="width: 40%;">
@@ -574,7 +571,7 @@
                         $termsText = trim(!empty($pdfSettings['terms_text']) ? $pdfSettings['terms_text'] : ($data['meta']['terms_text'] ?? ''));
                         $termsHtml = str_replace('&nbsp;', ' ', (!empty($termsText) && $termsText === strip_tags($termsText)) ? nl2br(e($termsText)) : $termsText);
                     @endphp
-                    <div style="font-weight: bold; margin-bottom: 2px; text-transform: uppercase;">TERMS &amp; CONDITIONS :</div>
+                    <div style="font-weight: bold; margin-bottom: 2px;">Terms &amp; Conditions :</div>
                     <div class="terms-text-content" style="font-size: 6.8pt; line-height: 1.25; white-space: normal !important; ">
                         @if(!empty($termsHtml))
                             {!! $termsHtml !!}
@@ -591,19 +588,19 @@
             </td>
             <td class="bank-block">
                 @if (($pdfSettings['show_bank_details'] ?? true) && !empty($data['company']['bank']['bank_name']))
-                    <div style="font-weight: bold; margin-bottom: 2px; text-transform: uppercase;">BANK INFORMATION:</div>
+                    <div style="font-weight: bold; margin-bottom: 2px;">Bank Information:</div>
                     <div style="font-size: 7.5pt; line-height: 1.25;">
                         @if($hasValue($data['company']['bank']['account_name'] ?? null))
-                            ACCOUNT NAME: <strong>{{ strtoupper($data['company']['bank']['account_name']) }}</strong><br>
+                            ACCOUNT NAME: <strong class="capitalize">{{ $data['company']['bank']['account_name'] }}</strong><br>
                         @endif
                         @if($hasValue($data['company']['bank']['account_number'] ?? null))
                             ACCOUNT NUMBER: <strong style="letter-spacing: 0.5px;">{{ $data['company']['bank']['account_number'] }}</strong><br>
                         @endif
                         @if($hasValue($data['company']['bank']['bank_name'] ?? null))
-                            BANK: <strong>{{ strtoupper($data['company']['bank']['bank_name']) }}</strong><br>
+                            BANK: <strong class="capitalize">{{ $data['company']['bank']['bank_name'] }}</strong><br>
                         @endif
                         @if($hasValue($data['company']['bank']['branch'] ?? null))
-                            BRANCH: <strong>{{ strtoupper($data['company']['bank']['branch']) }}</strong><br>
+                            BRANCH: <strong class="capitalize">{{ $data['company']['bank']['branch'] }}</strong><br>
                         @endif
                         @if($hasValue($data['company']['bank']['ifsc_code'] ?? null))
                             IFSC CODE: <strong>{{ strtoupper($data['company']['bank']['ifsc_code']) }}</strong>
@@ -637,7 +634,7 @@
                 </td>
                 <td class="footer-sig-auth">
                     @if($hasValue($data['company']['name'] ?? null))
-                        <div style="font-size: 7.5pt; margin-bottom: 4px;">For <strong>{{ strtoupper($data['company']['name']) }}</strong></div>
+                        <div style="font-size: 7.5pt; margin-bottom: 4px;">For <strong class="capitalize">{{ $data['company']['name'] }}</strong></div>
                     @endif
                     @if (($pdfSettings['show_seal_signature'] ?? true) && !empty($data['company']['seal_sign_path']))
                         @php $sealUrl = $resolveAssetPath($data['company']['seal_sign_path']); @endphp
