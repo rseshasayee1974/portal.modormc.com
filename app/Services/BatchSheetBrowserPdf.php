@@ -7,6 +7,7 @@
 
 namespace App\Services;
 
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -17,6 +18,20 @@ class BatchSheetBrowserPdf
 {
     public function render(string $html): string
     {
+        try {
+            return $this->renderInBrowser($html);
+        } catch (\Exception $exception) {
+            report($exception);
+            return Pdf::setOption(['isJavascriptEnabled' => false])->loadHTML($html)->setPaper('a4')->output();
+        }
+    }
+
+    private function renderInBrowser(string $html): string
+    {
+        $browser = $this->browser();
+        if (!function_exists('proc_open')) {
+            throw new RuntimeException('The batch sheet PDF browser requires proc_open.');
+        }
         $root = storage_path('app/private/batch-sheet-pdf');
         $directory = $root.'/'.Str::uuid();
         File::ensureDirectoryExists($directory, 0700);
@@ -29,7 +44,7 @@ class BatchSheetBrowserPdf
             // Preserve the drive separator in Windows file URLs.
             $url = preg_replace('#^file:///([A-Za-z])%3A/#', 'file:///$1:/', $url);
             $process = new Process([
-                $this->browser(), '--headless=new', '--disable-gpu', '--disable-extensions',
+                $browser, '--headless=new', '--disable-gpu', '--disable-extensions',
                 '--no-first-run', '--no-default-browser-check', '--no-pdf-header-footer',
                 '--user-data-dir='.$directory.'/profile', '--print-to-pdf='.$output, $url,
             ], null, null, null, 45);

@@ -1670,7 +1670,7 @@ class BatchController extends Controller
         $filename = sprintf(
             'batch-sheet-%s-%s.pdf',
             $safeOrderNo,
-            $batch->batch_no ?? $batch->id
+            str_replace(['/', '\\'], '-', $batch->batch_no ?? (string) $batch->id)
         );
         $filename = \Illuminate\Support\Str::slug($batch->plant?->name ?? $batch->salesOrder?->plant?->name ?? 'plant').'-'.$filename;
         $html = view('pdfs.batches.batch_sheet', ['batch' => $batch, 'materialsDisplay' => $this->batchSheetDisplay(), 'isPreview' => false])->render();
@@ -2069,7 +2069,12 @@ class BatchController extends Controller
             'materials.uom',
         ]);
 
-        $this->ensurePlantScope($batch->salesOrder);
+        if ($batch->salesOrder) {
+            $this->ensurePlantScope($batch->salesOrder);
+        } else {
+            abort_if($batch->sales_order_id !== null, 404, 'Batch sales order unavailable.');
+            abort_unless($batch->plant_id && (int) $batch->plant_id === (int) session('active_plant_id'), 403);
+        }
 
         return $batch;
     }
