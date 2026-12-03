@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InvoiceDestination from './components/InvoiceDestination.vue';
 import { useDocumentNumberPermission } from '@/Composables/useDocumentNumberPermission';
 const canEditDocumentNumber = useDocumentNumberPermission('INVOICE');
 import { APP_LOCALE } from '@/Utils/locale';
@@ -50,6 +51,7 @@ const isOpen = ref(true);
 
 const form = useForm({
     partner_id: null,
+    unload_site_id: null as number | null,
     account_id: null,
     journal_id: null,
     invoice_type: 'Invoice',
@@ -564,13 +566,11 @@ const taxOptions = computed(() => props.taxes);
                 
 
                 <form @submit.prevent="submit" class="space-y-6">
-                    <!-- Top Info Grid -->
-                    <div class="grid grid-cols-1 md:grid-cols-12 gap-4 px-1">
-                        <div class="col-span-12 md:col-span-3">
-                            <PatronQuickCreateSelect
+                    <InvoiceDestination v-model="form.unload_site_id" :patronId="form.partner_id" :error="form.errors.unload_site_id">
+                            <PatronQuickCreateSelect class="col-span-12 md:col-span-2"
                                 v-if="isInstantPartnerEnabled"
                                 v-model="form.partner_id" 
-                                label="Partner / Customer"
+                                label="Party"
                                 :options="patrons"
                                 optionLabel="label"
                                 optionValue="value"
@@ -578,10 +578,10 @@ const taxOptions = computed(() => props.taxes);
                                 :error="form.errors.partner_id"
                                 required
                             />
-                            <BaseSelect 
+                            <BaseSelect  class="col-span-12 md:col-span-2"
                                 v-else
                                 v-model="form.partner_id" 
-                                label="Partner / Customer"
+                                label="Party"
                                 :options="patrons"
                                 optionLabel="label"
                                 optionValue="value"
@@ -590,8 +590,13 @@ const taxOptions = computed(() => props.taxes);
                                 filter
                                 required
                             />
-                        </div>
+                        <template #dates>
+                            <BaseDatePicker v-model="form.invoice_date" label="Invoice Date" required :error="form.errors.invoice_date" />
+                            <BaseDatePicker v-model="form.due_date" label="Due Date" :error="form.errors.due_date" />
+                        </template>
+                    </InvoiceDestination>
 
+                    <div class="grid grid-cols-12 gap-4 px-1">
                         <div class="col-span-12 md:col-span-2">
                             <BaseSelect 
                                 v-model="form.account_id" 
@@ -604,18 +609,6 @@ const taxOptions = computed(() => props.taxes);
                                 filter
                                 required
                             />
-                        </div>
-
-                        <div class="col-span-12 md:col-span-2">
-                            <BaseDatePicker
-                                v-model="form.invoice_date"
-                                label="Invoice Date"
-                                required
-                                :error="form.errors.invoice_date"
-                            />
-                        </div>
-                        <div class="col-span-12 md:col-span-2">
-                            <BaseDatePicker v-model="form.due_date" label="Due Date" :error="form.errors.due_date" />
                         </div>
 
                         <!-- Manual Invoice Number & Real-Time Axios Validation -->
@@ -714,6 +707,7 @@ const taxOptions = computed(() => props.taxes);
                         </div>
                     </div>
 
+                    
                     <!-- Dispatch Selection Area (Only in Dispatch Mode) -->
                     <div v-if="billingMode === 'dispatch'" class="bg-emerald-50/30 p-6 rounded-2xl border border-emerald-100 shadow-sm animate-in fade-in slide-in-from-top-4">
                         <div class="flex flex-col lg:flex-row lg:items-end gap-4 mb-6">

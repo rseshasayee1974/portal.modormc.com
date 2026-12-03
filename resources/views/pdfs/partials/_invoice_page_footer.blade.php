@@ -7,6 +7,9 @@ Created: 2026-11-25 12:42:18 Asia/Calcutta (UTC+05:30)
     $footerText = blank($data['company']['seal_sign_path'] ?? null) && blank($document->plant?->seal_sign_path)
         ? 'This is a computer-generated invoice and does not require a signature.   |   ' . $copyright
         : $copyright;
+    if ($uppercaseFooter ?? false) {
+        $footerText = mb_strtoupper($footerText);
+    }
 @endphp
 @if ($previewRow ?? false)
     <div class="invoice-preview-footer" style="background: #eee; color: #475569; padding: 3mm 5mm; font: 8pt sans-serif; text-align: left;">{{ $footerText }}</div>

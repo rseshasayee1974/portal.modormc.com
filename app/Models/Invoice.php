@@ -26,7 +26,7 @@ class Invoice extends Model implements Postable
     protected $table = 'mm_invoices';
 
     protected $fillable = [
-        'plant_id', 'partner_id', 'account_id', 
+        'plant_id', 'partner_id', 'unload_site_id', 'account_id',
         'invoice_type', 'invoice_label', 'ref_id', 'ref_title',
         'invoice_number', 'prefix', 'invoice_date', 'due_date', 'period',
         'subtotal', 'global_discount_type', 'global_discount', 'discount_total', 'tax_amount', 'adjustment',
@@ -684,6 +684,11 @@ class Invoice extends Model implements Postable
     public function plant()
     {
         return $this->belongsTo(Plant::class);
+    }
+
+    public function unloadSite()
+    {
+        return $this->belongsTo(Site::class, 'unload_site_id')->withTrashed();
     }
 
     public function postedBillJournals()

@@ -173,8 +173,8 @@ const submit = async () => {
     if (form.value.profile_photo) fd.append('profile_photo_path', form.value.profile_photo);
 
     try {
-        await axios.post(route('users.store'), fd);
-        toast.add({ severity: 'success', summary: 'Created', detail: 'User created successfully', life: 1500 });
+        const { data } = await axios.post(route('users.store'), fd);
+        toast.add({ severity: data.warning ? 'warn' : 'success', summary: 'User created', detail: data.message, life: data.warning ? 10000 : 3000 });
         reset();
         emit('created');
     } catch (err: any) {

@@ -80,7 +80,7 @@ const props = defineProps<{
 
 const page = usePage();
 const editingId = ref<number | null>(null);
-const expandedRows = ref<Record<number, boolean>>({});
+const expandedRows = computed(() => editingId.value === null ? {} : { [editingId.value]: true });
 const attendanceDate = ref<Date>(entityCalendarDate());
 const selectedDepartmentId = ref<number | null>(null);
 const searchQuery = ref<string>('');
@@ -357,6 +357,7 @@ const editAttendance = (att: Attendance) => {
     }
 
     editingId.value = att.id;
+    singleForm.clearErrors();
     const baseDate = att.attendance_date ? entityCalendarDate(att.attendance_date) : entityCalendarDate();
     singleForm.personnel_id = att.personnel_id;
     singleForm.shift_id = att.shift_id;
@@ -372,7 +373,12 @@ const editAttendance = (att: Attendance) => {
     singleForm.source = att.source || 'manual';
     singleForm.notes = att.notes || '';
 
-    expandedRows.value = { [att.id]: true };
+};
+
+const onExpandedRowsChange = (rows: Record<number, boolean>) => {
+    const attendance = props.attendances.find(record => rows[record.id]);
+    if (!attendance) resetSingleEdit();
+    else if (attendance.id !== editingId.value) editAttendance(attendance);
 };
 
 watch(() => singleForm.attendance_date, (newDate) => {
@@ -387,7 +393,6 @@ watch(() => singleForm.attendance_date, (newDate) => {
 
 const resetSingleEdit = () => {
     editingId.value = null;
-    expandedRows.value = {};
     singleForm.reset();
     singleForm.clearErrors();
 };
@@ -733,7 +738,8 @@ watch(
                         headingIcon="CalendarIcon" showSearch showSerial paginator :rows="30"
                         v-model:filters="tableFilters"
                         :globalFilterFields="['personnel.first_name', 'personnel.last_name', 'personnel.employee_code', 'personnel.designation.name', 'personnel.department.name', 'status', 'source']"
-                        :totalRecords="attendances.length" v-model:expandedRows="expandedRows" class="p-datatable-sm">
+                        :totalRecords="attendances.length" :expandedRows="expandedRows"
+                        @update:expandedRows="onExpandedRowsChange" class="p-datatable-sm">
                         <Column header="Date">
                             <template #body="slotProps">
                                 <span class="font-semibold">{{ formatDate(slotProps.data.attendance_date) }}</span>

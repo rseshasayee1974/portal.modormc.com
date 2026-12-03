@@ -3,11 +3,10 @@
 namespace App\Notifications;
 
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
-class UserCredentialsNotification extends Notification implements ShouldQueue
+class UserCredentialsNotification extends Notification
 {
     use Queueable;
 
@@ -53,11 +52,11 @@ class UserCredentialsNotification extends Notification implements ShouldQueue
                 <table style="width: 100%; border-collapse: collapse; font-size: 14px; font-family: sans-serif;">
                     <tr style="border-bottom: 1px solid #f1f5f9;">
                         <td style="padding: 10px 0; color: #64748b; font-weight: 600; width: 120px;">Email Address</td>
-                        <td style="padding: 10px 0; color: #0f172a; font-weight: 700;">' . $notifiable->email . '</td>
+                        <td style="padding: 10px 0; color: #0f172a; font-weight: 700;">' . e($notifiable->email) . '</td>
                     </tr>
                     <tr>
                         <td style="padding: 10px 0; color: #64748b; font-weight: 600;">Password</td>
-                        <td style="padding: 10px 0; color: #4f46e5; font-weight: 800; font-family: monospace; font-size: 16px; letter-spacing: 0.5px;">' . $this->password . '</td>
+                        <td style="padding: 10px 0; color: #4f46e5; font-weight: 800; font-family: monospace; font-size: 16px; letter-spacing: 0.5px;">' . e($this->password) . '</td>
                     </tr>
                 </table>
             </div>'))

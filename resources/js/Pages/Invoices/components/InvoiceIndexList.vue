@@ -297,8 +297,8 @@ const formatDate = (dateString: string) => {
                             <!-- <Tag v-if="slotProps.data.is_duplicate" value="DUPE" severity="danger" class="!text-[7px] !px-1" /> -->
                         </div>
                         <div class="flex items-center gap-1.5 mt-1">
-                            <Tag :severity="getTypeSeverity(String(slotProps.data.invoice_type).toLowerCase())"
-                                :value="slotProps.data.invoice_type"
+                            <Tag :severity="getTypeSeverity(String(slotProps.data.invoice_label).toLowerCase())"
+                                :value="slotProps.data.invoice_label"
                                 class="!text-[8px] !font-black !uppercase !tracking-widest !rounded !px-1.5" />
                             <span class="text-[9px] font-bold text-slate-400 uppercase tracking-tighter">{{
                                 entityLocaleDate(slotProps.data.invoice_date, APP_LOCALE) }}</span>

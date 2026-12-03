@@ -355,7 +355,7 @@ watch(() => props.form.errors, (errors) => {
                                     :disabled="readonly" 
                                     required
                                     fluid 
-                                    @input="tax.tax_number = tax.tax_number.toUpperCase().replace(/[^A-Z0-9]/g, '')"
+                                    @input="tax.tax_number = tax.tax_number.replace(/[^a-zA-Z0-9]/g, '')"
                                     :error="form.errors?.[`taxes.${i}.tax_number`]"
                                 />
                             </div>

@@ -19,7 +19,7 @@ class AttendanceReportService implements ReportServiceInterface
 
     public const COLUMNS = [
         'date' => 'Date', 'employee_code' => 'Employee Code', 'employee_name' => 'Employee',
-        'department' => 'Department', 'shift' => 'Shift', 'status_label' => 'Status',
+        'department' => 'Department', 'status_label' => 'Status',
         'check_in' => 'Check In', 'check_out' => 'Check Out', 'worked_hours' => 'Worked Hours',
         'overtime_hours' => 'Overtime Hours', 'late_hours' => 'Late Hours', 'source' => 'Source', 'notes' => 'Notes',
     ];
@@ -37,7 +37,7 @@ class AttendanceReportService implements ReportServiceInterface
             ->whereHas('personnel', fn ($q) => $q->withoutGlobalScope('plant_id')
                 ->where(fn ($scope) => $scope->where('plant_id', $plant)->orWhereNull('plant_id'))
                 ->where('employment_type', 'permanent'))
-            ->with(['personnel' => fn ($q) => $q->withoutGlobalScope('plant_id')->with('department'), 'shift']);
+            ->with(['personnel' => fn ($q) => $q->withoutGlobalScope('plant_id')->with('department')]);
         if (!empty($filters['start'])) $query->whereDate('attendance_date', '>=', Carbon::parse($filters['start'])->toDateString());
         if (!empty($filters['end'])) $query->whereDate('attendance_date', '<=', Carbon::parse($filters['end'])->toDateString());
         if (!empty($filters['employee_id'])) $query->where('personnel_id', $filters['employee_id']);
@@ -47,7 +47,7 @@ class AttendanceReportService implements ReportServiceInterface
             'id' => $record->id, 'date' => $record->attendance_date->format('Y-m-d'),
             'employee_code' => $record->personnel->employee_code ?: 'EMP-'.$record->personnel_id,
             'employee_name' => trim($record->personnel->first_name.' '.$record->personnel->last_name),
-            'department' => $record->personnel->department?->name ?? '—', 'shift' => $record->shift?->shift_name ?? '—',
+            'department' => $record->personnel->department?->name ?? '—',
             'status' => $record->status, 'status_label' => ucwords(str_replace('_', ' ', $record->status)),
             'check_in' => $record->check_in?->format('h:i A') ?? '—',
             'check_out' => $record->check_out?->format('h:i A') ?? '—',

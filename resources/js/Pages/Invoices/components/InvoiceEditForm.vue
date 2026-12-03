@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InvoiceDestination from './InvoiceDestination.vue';
 import { useDocumentNumberPermission } from '@/Composables/useDocumentNumberPermission';
 const canEditDocumentNumber = useDocumentNumberPermission('INVOICE');
 import { APP_LOCALE } from '@/Utils/locale';
@@ -44,6 +45,7 @@ const toast = useToast();
 
 const form = useForm({
     partner_id: props.invoice.partner_id,
+    unload_site_id: props.invoice.unload_site_id ?? null,
     account_id: props.invoice.account_id, 
     invoice_type: props.invoice.invoice_type,
     invoice_label: props.invoice.invoice_label,
@@ -343,12 +345,17 @@ const setupDemoCompliance = () => {
                     </div>
                 </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-6 gap-4 px-1">
-                    <BaseSelect v-model="form.partner_id" label="Partner / Customer" :options="patrons" optionLabel="label" optionValue="value" filter :error="form.errors.partner_id" required />
+                <InvoiceDestination v-model="form.unload_site_id" :patronId="form.partner_id" :savedSite="invoice.unload_site" :error="form.errors.unload_site_id">
+                    <BaseSelect v-model="form.partner_id" label="Party" :options="patrons" optionLabel="label" optionValue="value" filter :error="form.errors.partner_id" required />
+                    <template #dates>
+                        <BaseDatePicker v-model="form.invoice_date" label="Invoice Date" required :error="form.errors.invoice_date" />
+                        <BaseDatePicker v-model="form.due_date" label="Due Date" :error="form.errors.due_date" />
+                    </template>
+                </InvoiceDestination>
+
+                <div class="grid grid-cols-1 md:grid-cols-5 gap-4 px-1">
                     <BaseSelect v-model="form.account_id" label="Ledger Account" :options="accounts" optionLabel="label" optionValue="value" filter :error="form.errors.account_id" />
                     <BaseInput v-model="form.invoice_number" label="Invoice Number" :disabled="!canEditDocumentNumber || form.processing" :error="form.errors.invoice_number" />
-                    <BaseDatePicker v-model="form.invoice_date" label="Invoice Date" required />
-                    <BaseDatePicker v-model="form.due_date" label="Due Date" :error="form.errors.due_date" />
                     <div class="flex flex-col justify-end pb-1.5">
                         <div class="flex items-center gap-3 bg-slate-50 dark:bg-slate-800/60 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 h-10">
                             <input 
@@ -370,6 +377,7 @@ const setupDemoCompliance = () => {
                         </div>
                     </div>
                 </div>
+
 
                 <!-- Items Table Area -->
                 <div class="mt-6 border border-slate-100 rounded-sm shadow-sm overflow-hidden bg-white">

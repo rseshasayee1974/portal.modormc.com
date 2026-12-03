@@ -26,6 +26,7 @@ import {
 const props = defineProps<{
     patrons?: Array<{ id: number; legal_name: string }>;
     ledgers?: Array<{ id: number; title: string }>;
+    sites?: Array<{ id: number; name: string }>;
     defaultStartDate?: string;
     defaultEndDate?: string;
     allowExport?: boolean;
@@ -38,6 +39,7 @@ const filters = reactive({
     type: '',
     subtype: '',
     patron_id: null as number | null,
+    site_id: null as number | null,
     ledger_id: null as number | null,
     tax_type: '',
     reference: '',
@@ -57,7 +59,7 @@ let previewGeneration = 0;
 const scopeFilters = computed(() => ({
     start_date: filters.start_date, end_date: filters.end_date,
     type: filters.type, subtype: filters.subtype,
-    patron_id: filters.patron_id, ledger_id: filters.ledger_id,
+    patron_id: filters.patron_id, ledger_id: filters.ledger_id, site_id: filters.site_id,
     tax_type: filters.tax_type, reference: filters.reference,
 }));
 
@@ -127,6 +129,7 @@ const subtypes = computed(() => {
 });
 
 watch(() => filters.type, () => {
+    if (filters.type === 'bill') filters.site_id = null;
     filters.subtype = '';
 });
 
@@ -274,6 +277,7 @@ const resetFilters = () => {
     filters.type = '';
     filters.subtype = '';
     filters.patron_id = null;
+    filters.site_id = null;
     filters.ledger_id = null;
     filters.tax_type = '';
     filters.reference = '';
@@ -454,6 +458,10 @@ const printReport = async () => {
                             showClear :disabled="busy" />
                     </div>
 
+                    <div v-if="filters.type !== 'bill'">
+                        <BaseSelect v-model="filters.site_id" label="Unload Site" :options="sites || []"
+                            optionLabel="name" optionValue="id" placeholder="All unload sites" filter showClear :disabled="busy" />
+                    </div>
                     <div>
                         <BaseSelect v-model="filters.ledger_id" label="Ledger Account" :options="ledgers || []"
                             optionLabel="title" optionValue="id" placeholder="All ledgers" filter showClear

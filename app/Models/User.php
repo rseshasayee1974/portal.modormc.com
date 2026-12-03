@@ -173,10 +173,6 @@ class User extends Authenticatable implements MustVerifyEmail
 
 			$user = self::create($data);
 
-			// disabled temporarily
-            // Dispatch Registered event to trigger email verification notification
-            event(new \Illuminate\Auth\Events\Registered($user));
-
 			if (isset($data['entity_users']) && is_array($data['entity_users']) && count($data['entity_users']) > 0) {
 				$incoming = collect($data['entity_users'])
 					->filter(fn($eu) => !empty($eu['entity_id']) && !empty($eu['role_id']))

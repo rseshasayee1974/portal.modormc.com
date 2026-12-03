@@ -192,7 +192,7 @@ class ExcelExportService
             if (!empty($headers)) {
                 foreach ($headers as $cIdx => $headerText) {
                     $colLetter = Coordinate::stringFromColumnIndex($cIdx + 1);
-                    $formatCode = $this->getColumnFormatCode($headerText);
+                    $formatCode = $extraSections['column_formats'][$headerText] ?? $this->getColumnFormatCode($headerText);
                     if ($formatCode !== null && $endDataRow >= $startDataRow) {
                         $sheet->getStyle("{$colLetter}{$startDataRow}:{$colLetter}{$endDataRow}")
                             ->getNumberFormat()->setFormatCode($formatCode);
@@ -525,6 +525,7 @@ class ExcelExportService
                     $rows[] = array_map(fn ($field) => $row[$field], $columns['fields']);
                 }
             } elseif ($type === 'inventory_inward') {
+                $extraSections['column_formats']['Total Amount'] = '#,##0';
                 $headersList = InventoryInwardReportService::pdfColumns($data)['headers'];
                 foreach (($data['transactions'] ?? []) as $row) {
                     $rows[] = [
@@ -538,7 +539,7 @@ class ExcelExportService
                         is_numeric($row['unit_price'] ?? null) ? (float) $row['unit_price'] : ($row['unit_price'] ?? 0),
                         (float) $row['subtotal'],
                         (float) $row['tax_amount'],
-                        (float) $row['total_amount'],
+                        round((float) $row['total_amount']),
                         $row['truck_no'] ?? ''
                     ];
                 }
@@ -553,7 +554,7 @@ class ExcelExportService
                     '',
                     $data['subtotal'],
                     $data['tax_amount'],
-                    $data['total_amount'],
+                    round((float) $data['total_amount']),
                     ''
                 ];
             } elseif ($type === 'stock_out') {

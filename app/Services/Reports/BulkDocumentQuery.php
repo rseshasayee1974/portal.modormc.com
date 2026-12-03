@@ -4,6 +4,7 @@ namespace App\Services\Reports;
 
 use App\Models\Invoice;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 class BulkDocumentQuery
 {
@@ -28,6 +29,29 @@ class BulkDocumentQuery
                 ->whereIn(\Illuminate\Support\Facades\DB::raw('LOWER(invoice_label)'), $labels);
         }
         if ($patron = $filters['patron_id'] ?? null) $query->where('partner_id', $patron);
+        if ($site = $filters['site_id'] ?? null) {
+            $dispatches = DB::table('mm_dispatches as d')->where('d.plant_id', $plantId)->whereNull('d.deleted_at');
+            $atSite = (clone $dispatches)->leftJoin('mm_sales_orders as so', function ($join) {
+                $join->on('so.id', '=', 'd.sales_order_id')->on('so.plant_id', '=', 'd.plant_id');
+            })->whereRaw('COALESCE(NULLIF(d.unload_site_id, 0), so.site_id) = ?', [$site]);
+            $linked = DB::table('mm_dispatch_statuses as ds')->select('ds.dispatch_id')
+                ->whereColumn('ds.invoice_id', 'mm_invoices.id')->whereNull('ds.deleted_at');
+
+            $dispatchMatch = function ($q) use ($dispatches, $atSite, $linked) {
+                $q->whereExists((clone $atSite)->selectRaw('1')->whereIn('d.id', clone $linked))
+                    ->orWhere(function ($legacy) use ($dispatches, $atSite, $linked) {
+                        // Older dispatch invoices store comma-separated dispatch IDs in ref_id.
+                        $legacy->whereRaw("LOWER(TRIM(mm_invoices.invoice_label)) = 'dispatch'")
+                            ->whereNotExists((clone $dispatches)->selectRaw('1')->whereIn('d.id', clone $linked))
+                            ->whereExists((clone $atSite)->selectRaw('1')->whereRaw(
+                                "CONCAT(',', REPLACE(mm_invoices.ref_id, ' ', ''), ',') LIKE CONCAT('%,', d.id, ',%')"
+                            ));
+                    });
+            };
+            $query->whereRaw("LOWER(mm_invoices.invoice_type) IN ('invoice', 'sales')")
+                ->where(fn ($invoice) => $invoice->where('mm_invoices.unload_site_id', $site)
+                    ->orWhere(fn ($fallback) => $fallback->whereNull('mm_invoices.unload_site_id')->where($dispatchMatch)));
+        }
         if (!empty($filters['invoice_ids'])) {
             $query->whereIn('mm_invoices.id', $filters['invoice_ids']);
         }

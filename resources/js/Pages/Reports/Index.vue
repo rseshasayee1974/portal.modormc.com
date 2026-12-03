@@ -1407,7 +1407,7 @@ const shareEmail = () => {
                     </div>
 
                     <!-- Bulk Documents Report (General Ledger Report UI style) -->
-                    <BulkDocumentReport v-if="reportType === 'bulk_documents'" :patrons="patrons" :ledgers="ledgers"
+                    <BulkDocumentReport v-if="reportType === 'bulk_documents'" :patrons="patrons" :ledgers="ledgers" :sites="sites"
                         :allow-export="canExportReport" :default-start-date="startDate" :default-end-date="endDate" />
 
                     <template v-else>

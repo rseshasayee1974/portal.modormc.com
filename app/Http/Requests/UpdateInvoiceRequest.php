@@ -27,6 +27,7 @@ class UpdateInvoiceRequest extends FormRequest
             ->whereIn('tax_group', ['GST', 'IGST']);
         return [
             'partner_id'       => 'required|exists:mm_patrons,id',
+            ...($this->routeIs('invoices.*') ? ['unload_site_id' => ['nullable', 'integer', 'min:1']] : []),
             'account_id'       => 'nullable|exists:mm_accounts,id',
             'journal_id'       => 'nullable|exists:mm_journal_entries,id',
             'invoice_type'     => 'required|in:Invoice,Bill,credit_note,debit_note',

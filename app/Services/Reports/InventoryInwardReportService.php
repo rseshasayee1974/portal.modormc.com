@@ -139,6 +139,7 @@ class InventoryInwardReportService implements ReportServiceInterface
     public static function pdfColumns(array $data): array
     {
         return [
+            'moneyDecimals' => ['total_amount' => 0],
             'headers'    => ['Received Date', 'Inward No', 'PO No', 'Supplier Name', 'Product', 'Quantity', 'Conversion Quantity', 'Unit Price', 'Subtotal', 'Tax Amount', 'Total Amount', 'Truck No'],
             'fields'     => ['date', 'inward_no', 'po_number', 'vendor_name', 'product_name', 'quantity', 'conversion_quantity_display', 'unit_price', 'subtotal', 'tax_amount', 'total_amount', 'truck_no'],
             'alignments' => ['center', 'center', 'center', 'left', 'left', 'right', 'right', 'right', 'right', 'right', 'right', 'center'],

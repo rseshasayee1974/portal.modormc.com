@@ -76,6 +76,13 @@ class Site extends Model
     {
         return $query->where('mm_sites.id', '!=', $id);
     }
+    public function scopeInvoiceDestinations($query, int $plantId, int $patronId)
+    {
+        return $query->forPlant($plantId)->ofType('unloading')->where('is_active', true)
+            ->where(fn ($sites) => $sites->whereNull('patron_id')->orWhereJsonLength('patron_id', 0)
+                ->orWhereJsonContains('patron_id', $patronId)->orWhereJsonContains('patron_id', (string) $patronId));
+    }
+
     protected static function booted()
     {
         static::saving(function ($site) {
@@ -133,6 +140,7 @@ class Site extends Model
                 Quotation::whereIn('site_id', $ids)->distinct()->pluck('site_id')->all(),
                 Dispatch::whereIn('load_site_id', $ids)->distinct()->pluck('load_site_id')->all(),
                 Dispatch::whereIn('unload_site_id', $ids)->distinct()->pluck('unload_site_id')->all(),
+                Invoice::whereIn('unload_site_id', $ids)->distinct()->pluck('unload_site_id')->all(),
             )],
         ];
     }
@@ -141,7 +149,8 @@ class Site extends Model
     {
         return $this->batchedCheck('is_in_use', fn () => \App\Models\SalesOrder::where('site_id', $this->id)->exists() ||
                \App\Models\Quotation::where('site_id', $this->id)->exists() ||
-               \App\Models\Dispatch::where('load_site_id', $this->id)->orWhere('unload_site_id', $this->id)->exists());
+               \App\Models\Dispatch::where('load_site_id', $this->id)->orWhere('unload_site_id', $this->id)->exists() ||
+               Invoice::where('unload_site_id', $this->id)->exists());
     }
 
     public function plant()

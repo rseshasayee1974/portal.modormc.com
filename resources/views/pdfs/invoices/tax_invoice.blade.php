@@ -70,7 +70,7 @@
     // Customer Billing & Shipping
     $partner ??= $firstDispatch?->customer ?? $salesOrder?->customer ?? $customerPO?->patron;
     $partner?->loadMissing(['addresses', 'contacts.addresses']);
-    $shippingSite = $firstDispatch?->unloadSite ?? $salesOrder?->site ?? $customerPO?->site;
+    $shippingSite = $inv?->unloadSite ?? $firstDispatch?->unloadSite ?? $salesOrder?->site ?? $customerPO?->site;
     $customerAddresses = \App\Services\PrintDataFormatter::taxInvoiceAddresses($partner, $shippingSite);
     $billTo = $customerAddresses['bill_to'];
     $shipTo = $customerAddresses['ship_to'];

@@ -104,11 +104,14 @@ class MobileAttendanceTest extends TestCase
         $this->assertDatabaseHas('mm_personnel_user_rels', ['personnel_id' => 1, 'user_id' => 1]);
     }
 
-    public function test_create_login_reuses_existing_personnel_and_preserves_their_shift(): void
+    #[\PHPUnit\Framework\Attributes\TestWith([201, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([503, true])]
+    public function test_create_login_reuses_existing_personnel_and_preserves_their_shift(int $mailStatus, bool $warning): void
     {
         $this->prepareUserLinkTest();
-        \Illuminate\Support\Facades\Event::fake([\Illuminate\Auth\Events\Registered::class]);
-        \Illuminate\Support\Facades\Notification::fake();
+        config(['mail.default' => 'zeptomail_api', 'mail.from.address' => 'sender@example.test']);
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        \Illuminate\Support\Facades\Http::fake(['https://api.zeptomail.com/*' => \Illuminate\Support\Facades\Http::response([], $mailStatus)]);
         Schema::table('mm_entity_users', function (Blueprint $table) {
             $table->integer('created_by')->nullable();
             $table->integer('updated_by')->nullable();
@@ -127,7 +130,10 @@ class MobileAttendanceTest extends TestCase
             'password' => 'Example-password-123!', 'is_active' => true, 'is_otp_enabled' => true,
             'entity_users' => [['entity_id' => 1, 'plant_id' => 1, 'role_id' => 1]],
         ];
-        $id = $this->postJson('/testing/create-personnel-login', $payload)->assertOk()->json('user.id');
+        $response = $this->postJson('/testing/create-personnel-login', $payload)->assertOk()->assertJsonPath('warning', $warning);
+        $id = $response->json('user.id');
+        \Illuminate\Support\Facades\Http::assertSent(fn ($request) => $request['to'][0]['email_address']['address'] === $payload['email']
+            && $request['subject'] === 'Welcome to ModoRmc - Your Account Credentials');
         $this->assertDatabaseCount('mm_personnels', 2);
         $this->assertDatabaseHas('mm_personnels', ['id' => 2, 'user_id' => $id, 'shift_start_time' => '09:00:00', 'shift_end_time' => '17:00:00']);
         $this->assertDatabaseHas('mm_personnel_user_rels', ['personnel_id' => 2, 'user_id' => $id]);

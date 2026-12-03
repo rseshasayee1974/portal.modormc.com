@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Invoice;
 use App\Models\Patron;
+use App\Models\Site;
 use App\Models\Tax;
 use App\Models\Accounts;
 use App\Http\Requests\StoreInvoiceRequest;
@@ -90,6 +91,35 @@ class InvoiceController extends Controller
         ]);
     }
 
+    public function patronDestination(Request $request)
+    {
+        $this->authorizeModule('view');
+        $plantId = (int) session('active_plant_id');
+        $id = $request->validate(['partner_id' => 'required|integer|min:1'])['partner_id'];
+        $patron = Patron::where('plant_id', $plantId)->with(['contacts.addresses.state', 'addresses.state'])->findOrFail($id);
+        $billing = \App\Services\PrintDataFormatter::formatPartner($patron);
+        $siteFields = ['id', 'name', 'site_address_1', 'site_address_2', 'city', 'state', 'zipcode', 'country'];
+        $sites = Site::invoiceDestinations($plantId, $patron->id)->orderBy('name')->get($siteFields);
+
+        return response()->json([
+            'address' => implode(', ', array_filter([$billing['address'], $billing['city'], $billing['state'], $billing['pin']])),
+            'billing' => collect($billing)->only(['name', 'address', 'city', 'state', 'pin', 'gstin']),
+            'plant_id' => $plantId,
+            'sites' => $sites->map->only($siteFields),
+        ]);
+    }
+
+    private function validateUnloadSite(array $data, ?Invoice $invoice = null): void
+    {
+        $id = $data['unload_site_id'] ?? null;
+        if (!$id || ($invoice && (int) $invoice->unload_site_id === (int) $id && (int) $invoice->partner_id === (int) $data['partner_id'])) {
+            return;
+        }
+        if (!Site::invoiceDestinations((int) session('active_plant_id'), (int) $data['partner_id'])->whereKey($id)->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['unload_site_id' => 'Select an unload site available to this patron and plant.']);
+        }
+    }
+
     public function store(StoreInvoiceRequest $request)
     {
         \App\Support\DocumentNumberAccess::validate($request, 'INVOICE', 'invoice_number');
@@ -99,6 +129,7 @@ class InvoiceController extends Controller
 
         return \Illuminate\Support\Facades\DB::transaction(function () use ($request, $plantId) {
             $validated = $request->validated();
+            $this->validateUnloadSite($validated);
             $fromDispatch = !empty($validated['dispatch_ids']);
             $validated['invoice_type'] = 'Invoice';
             $validated['invoice_label'] = $fromDispatch ? 'Dispatch' : 'Manual';
@@ -242,7 +273,12 @@ class InvoiceController extends Controller
             return redirect()->back()->withErrors(['error' => 'Only draft invoices can be edited.']);
         }
 
-        $invoice->updateWithItems(array_merge($request->validated(), [
+        $data = $request->validated();
+        if ((int) $invoice->partner_id !== (int) $data['partner_id']) {
+            $data['unload_site_id'] ??= null;
+        }
+        $this->validateUnloadSite($data, $invoice);
+        $invoice->updateWithItems(array_merge($data, [
             'updated_by' => Auth::id(),
         ]));
 
@@ -259,6 +295,7 @@ class InvoiceController extends Controller
         return response()->json(
             $invoice->load([
                 'partner:id,legal_name',
+                'unloadSite:id,name',
                 'items.tax',
                 'items.uom:id,unit_code',
                 'orderTaxes',

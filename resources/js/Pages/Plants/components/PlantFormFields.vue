@@ -162,7 +162,7 @@ const upiQrPreview = computed(() => {
                         v-model="form.gstin" 
                         label="GSTIN"
                         placeholder="22AAAAA0000A1Z5" 
-                        inputClass="!rounded-md !border-slate-200 focus:!ring-indigo-100 font-medium text-sm uppercase"
+                        inputClass="!rounded-md !border-slate-200 focus:!ring-indigo-100 font-medium text-sm"
                     />
                 </div>
 
@@ -277,7 +277,7 @@ const upiQrPreview = computed(() => {
                     <small v-if="errors?.['address.address_type_id']" class="p-error px-1">{{ errors['address.address_type_id'][0] }}</small>
                 </div>
 
-                <AddressDetails uppercase class="col-span-full" :states="states" stateLabel="state_name" stateValue="id"
+                <AddressDetails match-case-insensitively class="col-span-full" :states="states" stateLabel="state_name" stateValue="id"
                     :errors="errors" errorPrefix="address." v-model:state="form.address.state_id"
                     v-model:city="form.address.city" v-model:zipcode="form.address.zipcode"
                     v-model:line1="form.address.line_1" v-model:line2="form.address.line_2" />

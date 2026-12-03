@@ -33,12 +33,13 @@ use Throwable;
 
 class PrintDataFormatter
 {
-    public static function money($amount): string
+    public static function money($amount, int $decimals = 2): string
     {
-        [$whole, $paise] = explode('.', number_format((float) $amount, 2, '.', ''));
+        $parts = explode('.', number_format((float) $amount, $decimals, '.', ''));
+        $whole = $parts[0];
         $whole = preg_replace('/\B(?=(?:\d{2})*\d{3}$)/', ',', $whole);
 
-        return $whole . '.' . $paise;
+        return isset($parts[1]) ? $whole . '.' . $parts[1] : $whole;
     }
 
     // =========================================================================
@@ -143,7 +144,6 @@ class PrintDataFormatter
         }
 
         $data = self::base();
-        dd($data);
         $data['settings']      = self::getCustomSettings($plantId, $category);
         $data['doc_title']     = $data['settings']['pdf']['labels']['invoice_title'] ?? (strtoupper($category) . ' DOCUMENT');
         $data['doc_no']        = 'REF-' . now()->format('Y') . '-001';
@@ -1248,7 +1248,7 @@ class PrintDataFormatter
         }
         $data['bill_to'] = self::formatPartner($partner);
 
-        $site = $dispatch ? ($dispatch->unloadSite ?: ($dispatch->salesOrder?->site ?: ($dispatch->customerPO?->site ?: null))) : null;
+        $site = $invoice->unloadSite ?? $dispatch?->unloadSite ?? $dispatch?->salesOrder?->site ?? $dispatch?->customerPO?->site;
         if (!$site && $customerPO) $site = $customerPO->site;
         if (!$site && $salesOrder) $site = $salesOrder->site;
         $data['ship_to'] = self::formatShipTo($site, $data['bill_to']);

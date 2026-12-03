@@ -303,13 +303,15 @@ Route::middleware([
 
     // 3. Tenant / Organization
     Route::prefix('tenant')->group(function () {
-        Route::resource('entities', EntityController::class)->except(['create', 'edit']);
+        Route::resource('entities', EntityController::class)->except(['create', 'edit'])
+            ->withoutMiddlewareFor(['store', 'update'], TitleCaseInputs::class);
         Route::delete('entities/{entity}/addresses/{address}', [EntityController::class, 'destroyAddress'])->name('entities.addresses.destroy');
         Route::delete('entities/{entity}/contacts/{contact}', [EntityController::class, 'destroyContact'])->name('entities.contacts.destroy');
         Route::delete('entities/{entity}/bankaccounts/{bankAccount}', [EntityController::class, 'destroyBankAccount'])->name('entities.bank-accounts.destroy');
         Route::delete('entities/{entity}/axes/{tax}', [EntityController::class, 'destroyTax'])->name('entities.taxes.destroy');
         Route::get('plants/by-entity', [PlantController::class, 'getByEntity'])->name('plants.by-entity');
-        Route::resource('plants', PlantController::class);
+        Route::resource('plants', PlantController::class)
+            ->withoutMiddlewareFor(['store', 'update'], TitleCaseInputs::class);
         Route::post('plants/{plant}/initialize', [PlantController::class, 'initialize'])->name('plants.initialize');
         Route::post('plants/{plant}/send-credentials', [PlantController::class, 'sendCredentials'])->name('plants.send-credentials');
 
@@ -676,6 +678,7 @@ Route::middleware([
         Route::get('invoices/uninvoiced-dispatches', [InvoiceController::class, 'getUninvoicedDispatches'])->name('invoices.uninvoiced-dispatches');
         Route::get('invoices/check-invoice-number', [InvoiceController::class, 'checkInvoiceNumber'])->name('invoices.check-number');
         Route::get('invoices/next-number', [InvoiceController::class, 'getNextNumber'])->name('invoices.next-number');
+        Route::get('invoices/patron-destination', [InvoiceController::class, 'patronDestination'])->name('invoices.patron-destination');
 
         Route::get('invoices/outstanding', [InvoiceController::class, 'outstanding'])->name('invoices.outstanding');
         Route::post('invoices/{invoice}/notes', [InvoiceNoteController::class, 'store'])->name('invoices.notes.store');

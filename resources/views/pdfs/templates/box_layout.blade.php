@@ -11,6 +11,7 @@
     $copyType = $copy_type ?? 'ORIGINAL';
 
     $isPdf = $is_pdf ?? false;
+    $uppercaseInvoice = $data['is_sales_invoice'] ?? in_array(request()->route('module'), ['invoices', 'gst_invoices'], true);
     $isDownload = request()->route('action') === 'download' || $isPdf;
 
     // DRY Helper: Resolve Asset Path
@@ -58,6 +59,9 @@
             .inv-root { border: 2px solid #000 !important; }
         }
         body { 
+            @if ($uppercaseInvoice)
+                text-transform: uppercase;
+            @endif
             font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; 
             color: #000; 
             font-size: 8.5pt; 
@@ -149,7 +153,7 @@
     </style>
 </head>
 <body>
-    @includeWhen($data['is_sales_invoice'] ?? false, 'pdfs.partials._invoice_page_footer', ['document' => $data['invoice'] ?? null])
+    @includeWhen($data['is_sales_invoice'] ?? false, 'pdfs.partials._invoice_page_footer', ['document' => $data['invoice'] ?? null, 'uppercaseFooter' => $uppercaseInvoice])
 @include('pdfs.partials._print_actions')
 <div class="inv-root">
     @include('pdfs.partials._brand_header', [
@@ -272,8 +276,8 @@
                     @if($hasValue($data['ship_to']['address'] ?? null))
                         <div>{{ $data['ship_to']['address'] }}</div>
                     @endif
-                    {{-- @php $shipCityPin = $formatCityPin($data['ship_to']['city'] ?? '', $data['ship_to']['pin'] ?? ''); @endphp
-                    @if($shipCityPin !== '') <div>{{ $shipCityPin }}</div> @endif --}}
+                    @php $shipCityPin = $formatCityPin($data['ship_to']['city'] ?? '', $data['ship_to']['pin'] ?? ''); @endphp
+                    @if($shipCityPin !== '') <div>{{ $shipCityPin }}</div> @endif
                     {{-- @if(($pdfSettings['gstin'] ?? true) && $hasValue($data['ship_to']['gstin'] ?? null))
                         <div style="margin-top: 2px;">GSTIN : <strong>{{ $data['ship_to']['gstin'] }}</strong></div>
                     @endif --}}

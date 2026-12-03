@@ -9,7 +9,7 @@ import BaseInput from '@/Components/Base/BaseInput.vue';
 import BaseSelect from '@/Components/Base/BaseSelect.vue';
 
 const props = withDefaults(defineProps<{
-    uppercase?: boolean;
+    matchCaseInsensitively?: boolean;
     requireDistrict?: boolean; requireLine1?: boolean; readonly?: boolean; lookupStateBy?: string; areaLabel?: string; states: any[]; stateLabel?: string; stateValue?: string; errorPrefix?: string; errors?: Record<string, any>;
 }>(), { areaLabel: 'Address Line 2 (Area/Locality)', stateLabel: 'label', stateValue: 'value', errorPrefix: 'address_' });
 const state = defineModel<number | string | null>('state');
@@ -25,7 +25,7 @@ const areas = computed(() => [...new Set(locations.value
     .map(row => row.area))]);
 const loadingDistricts = ref(false);
 function lookupOption(value: string | null | undefined, options: string[]) {
-    return props.uppercase && value
+    return props.matchCaseInsensitively && value
         ? options.find(option => option.toUpperCase() === value.toUpperCase()) ?? value
         : value;
 }
@@ -94,7 +94,7 @@ function changeState(value: number | string | null) {
 </script>
 
 <template>
-    <div class="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-12" :class="{ 'uppercase-address': uppercase }">
+    <div class="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-12">
         <BaseSelect :disabled="readonly" class="lg:col-span-2" label="State" :modelValue="state" @update:modelValue="changeState"
             :options="states" :optionLabel="stateLabel" :optionValue="stateValue" placeholder="Select state" :error="error('state_id')" />
         <BaseSelect v-if="districts.length || loadingDistricts" class="lg:col-span-2" :required="requireDistrict" label="District"
@@ -113,9 +113,3 @@ function changeState(value: number | string | null) {
     </div>
 </template>
 
-<style scoped>
-.uppercase-address :deep(input),
-.uppercase-address :deep(.p-select-label) {
-    text-transform: uppercase;
-}
-</style>

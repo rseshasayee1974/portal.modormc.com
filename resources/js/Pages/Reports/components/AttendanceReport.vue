@@ -10,10 +10,17 @@ const props = defineProps({ reportData: { type: Object, required: true } });
 const columns = computed(() => Object.entries(props.reportData.columns || {}));
 const summaries = computed(() => [
     ['Employees', props.reportData.total_employees], ['Attendance Records', props.reportData.total_records],
-    ['Worked Hours', props.reportData.totals?.worked_hours], ['Overtime Hours', props.reportData.totals?.overtime_hours],
-    ['Late Hours', props.reportData.totals?.late_hours],
+    ...columns.value.filter(([field]) => field.endsWith('_hours'))
+        .map(([field, label]) => [label, formatDuration(props.reportData.totals?.[field])]),
 ]);
 const format = value => typeof value === 'number' ? value.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : value ?? '—';
+function formatDuration(hours) {
+    if (hours == null || hours === '' || !Number.isFinite(Number(hours))) return '—';
+    const minutes = Math.round(Math.abs(Number(hours)) * 60);
+    const sign = hours < 0 && minutes > 0 ? '-' : '';
+    return sign + String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0');
+}
+const formatCell = (field, value) => field.endsWith('_hours') ? formatDuration(value) : format(value);
 </script>
 
 <template>
@@ -27,9 +34,9 @@ const format = value => typeof value === 'number' ? value.toLocaleString('en-IN'
         <BaseDataTable :value="reportData.transactions || []" dataKey="id" paginator :rows="25" :showSerial="true">
             <Column v-for="[field, label] in columns" :key="field" :field="field" :header="label" sortable>
                 <template #body="{ data }"><span
-                        :class="field.endsWith('_hours') ? 'block text-right tabular-nums' : ''">{{ format(data[field])
+                        :class="field.endsWith('_hours') ? 'block text-right tabular-nums' : ''">{{ formatCell(field, data[field])
                         }}</span></template>
-                <template #footer>{{ field in (reportData.totals || {}) ? format(reportData.totals[field]) : ''
+                <template #footer>{{ field in (reportData.totals || {}) ? formatCell(field, reportData.totals[field]) : ''
                     }}</template>
             </Column>
             <template #empty>No attendance records match the selected filters.</template>

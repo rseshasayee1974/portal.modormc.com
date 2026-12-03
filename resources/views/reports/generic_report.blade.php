@@ -85,7 +85,7 @@
                             @endphp
                             <td class="text-{{ $align }}">
                                 @if(is_numeric($val) && (str_contains(strtolower($field), 'amt') || str_contains(strtolower($field), 'amount') || str_contains(strtolower($field), 'price') || str_contains(strtolower($field), 'credit')))
-                                    ₹ {{ \App\Services\PrintDataFormatter::money((float)$val) }}
+                                    ₹ {{ \App\Services\PrintDataFormatter::money((float)$val, $moneyDecimals[$field] ?? 2) }}
                                 @else
                                     {{ $val }}
                                 @endif
@@ -110,7 +110,7 @@
                         <td class="text-{{ $align }} font-bold">
                             @if($totalVal !== '')
                                 @if(is_numeric($totalVal) && (str_contains(strtolower($field), 'amt') || str_contains(strtolower($field), 'amount') || str_contains(strtolower($field), 'price')))
-                                    ₹ {{ \App\Services\PrintDataFormatter::money((float)$totalVal) }}
+                                    ₹ {{ \App\Services\PrintDataFormatter::money((float)$totalVal, $moneyDecimals[$field] ?? 2) }}
                                 @else
                                     {{ $totalVal }}
                                 @endif

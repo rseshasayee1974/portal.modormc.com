@@ -82,6 +82,37 @@ class InvoiceClassificationTest extends TestCase
         }
     }
 
+    public function test_bulk_export_matches_unload_sites_for_current_and_legacy_dispatch_invoices(): void
+    {
+        DB::statement('CREATE TABLE mm_invoices (id INTEGER PRIMARY KEY, plant_id INTEGER, invoice_type TEXT, invoice_label TEXT, invoice_date TEXT, ref_id TEXT, status TEXT, deleted_at TEXT, unload_site_id INTEGER)');
+        DB::statement('CREATE TABLE mm_dispatches (id INTEGER PRIMARY KEY, plant_id INTEGER, sales_order_id INTEGER, unload_site_id INTEGER, deleted_at TEXT)');
+        DB::statement('CREATE TABLE mm_sales_orders (id INTEGER PRIMARY KEY, plant_id INTEGER, site_id INTEGER)');
+        DB::statement('CREATE TABLE mm_dispatch_statuses (dispatch_id INTEGER, invoice_id INTEGER, deleted_at TEXT)');
+        try {
+            DB::connection()->getPdo()->sqliteCreateFunction('CONCAT', fn (...$values) => implode('', $values));
+            DB::statement('INSERT INTO mm_sales_orders VALUES (1, 1, 20)');
+            DB::statement('INSERT INTO mm_dispatches VALUES (11,1,1,10,NULL),(12,1,1,0,NULL),(13,2,1,10,NULL)');
+            DB::statement('INSERT INTO mm_dispatch_statuses VALUES (11,1,NULL),(12,1,NULL),(12,3,NULL)');
+            foreach ([1 => '11', 2 => '12, 11', 3 => '11', 4 => '111', 5 => '13', 6 => '11'] as $id => $references) {
+                DB::table('mm_invoices')->insert(['id' => $id, 'plant_id' => 1, 'invoice_type' => $id === 6 ? 'Bill' : 'Invoice',
+                    'invoice_label' => 'Dispatch', 'invoice_date' => '2026-12-01', 'ref_id' => $references]);
+            }
+            $query = new \App\Services\Reports\BulkDocumentQuery;
+            $dates = ['start_date' => '2026-12-01', 'end_date' => '2026-12-31'];
+            $this->assertSame([1, 2], $query->build(1, $dates + ['site_id' => 10])->pluck('id')->all());
+            $this->assertSame([1, 2, 3], $query->build(1, $dates + ['site_id' => 20])->pluck('id')->all());
+            $this->assertSame([2], $query->build(1, $dates + ['site_id' => 10, 'invoice_ids' => [2, 3]])->pluck('id')->all());
+            DB::table('mm_invoices')->where('id', 2)->update(['unload_site_id' => 30]);
+            DB::table('mm_invoices')->where('id', 4)->update(['invoice_label' => 'Manual', 'unload_site_id' => 30]);
+            $this->assertSame([2, 4], $query->build(1, $dates + ['site_id' => 30])->pluck('id')->all());
+            $this->assertSame([1], $query->build(1, $dates + ['site_id' => 10])->pluck('id')->all());
+        } finally {
+            foreach (['mm_dispatch_statuses', 'mm_dispatches', 'mm_sales_orders', 'mm_invoices'] as $table) {
+                Schema::dropIfExists($table);
+            }
+        }
+    }
+
     public function test_purchase_bill_relationships_include_bill_and_legacy_types_with_label_case_variants(): void
     {
         DB::statement('CREATE TABLE mm_invoices (id INTEGER PRIMARY KEY, ref_id INTEGER, plant_id INTEGER, invoice_type TEXT, invoice_label TEXT, deleted_at TEXT)');

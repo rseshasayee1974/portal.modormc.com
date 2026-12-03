@@ -207,14 +207,23 @@ class UserController extends Controller
 
         $user = User::saveWithRelations($data);
 
-        // Send email with credentials
+        $warnings = [];
         try {
             $user->notify(new \App\Notifications\UserCredentialsNotification($plainPassword));
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::error('Failed to send credentials email: ' . $e->getMessage());
+            \Illuminate\Support\Facades\Log::error('New user login email failed.', ['user_id' => $user->id, 'exception_type' => get_class($e)]);
+            $warnings[] = 'Login email could not be sent. Check the mail settings, then use Forgot password for this account.';
         }
 
-        return response()->json(['message' => 'User created successfully.', 'user' => $user]);
+        try {
+            event(new \Illuminate\Auth\Events\Registered($user));
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('New user verification email failed.', ['user_id' => $user->id, 'exception_type' => get_class($e)]);
+            $warnings[] = 'Email verification could not be sent. Request a new verification link after signing in.';
+        }
+
+        return response()->json(['message' => $warnings ? 'User created. '.implode(' ', $warnings) : 'User created and login email sent.',
+            'warning' => (bool) $warnings, 'user' => $user]);
     }
 
     /**
