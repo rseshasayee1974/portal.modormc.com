@@ -35,7 +35,7 @@ class JayadhityaPlant2787BatchSheet
             foreach ($columns as $column) {
                 $slots[] = [$column, $report['labels'][$column] ?? $column];
                 if ($column === 'MSAND 1' && isset($moisture[$column])) {
-                    $slots[] = [$column, 'Moi (%)', true];
+                    $slots[] = [$column, 'Moi', true];
                     $group['span']++;
                 }
             }
