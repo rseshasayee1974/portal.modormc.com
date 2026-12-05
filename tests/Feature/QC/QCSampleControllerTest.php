@@ -22,18 +22,23 @@ class QCSampleControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->withoutVite();
         $this->user = User::factory()->create();
         $this->plant = Plant::factory()->create();
         $this->user->update([
             'default_plant_id' => $this->plant->id,
             'default_entity_id' => $this->plant->entity_id,
         ]);
+        $role = \App\Models\Role::factory()->create();
+        foreach (['QC_SAMPLE.CREATE', 'QC_SAMPLE.VIEW', 'QC_SAMPLE.UPDATE', 'QC_SAMPLE.DELETE', 'QC_TEST.CREATE', 'QC_TEST.VIEW', 'QC_TEST.UPDATE'] as $name) {
+            $role->givePermissionTo(\App\Models\Permission::firstOrCreate(['name' => $name, 'guard_name' => 'web'], ['module' => explode('.', $name)[0]]));
+        }
         \App\Models\EntityUser::create([
             'user_id' => $this->user->id, 'entity_id' => $this->plant->entity_id,
-            'plant_id' => $this->plant->id, 'role_id' => \App\Models\Role::factory()->create()->id,
+            'plant_id' => $this->plant->id, 'role_id' => $role->id,
         ]);
         $this->actingAs($this->user);
-        $this->withSession(['active_plant_id' => $this->plant->id]);
+        $this->withSession(['active_plant_id' => $this->plant->id, 'active_entity_id' => $this->plant->entity_id]);
     }
 
     public function test_only_selected_sales_order_batches_get_samples_and_schedules()
@@ -236,6 +241,17 @@ class QCSampleControllerTest extends TestCase
         $payload['source_keys'] = ['batch:' . $batch->id];
         $this->post(route('quality.samples.store'), $payload)->assertSessionHasErrors('source_keys');
         $this->assertDatabaseCount('mm_qc_samples', 1);
+    }
+
+    public function test_an_additional_physical_sample_can_be_saved_against_the_same_dispatch(): void
+    {
+        [$order, $batch, $dispatch, $payload] = $this->productionFixture();
+        $payload['source_keys'] = ['dispatch:' . $dispatch->id];
+        $this->post(route('quality.samples.store'), $payload)->assertSessionHasNoErrors();
+        $this->post(route('quality.samples.store'), $payload + ['additional_sample' => true])->assertSessionHasNoErrors();
+        $samples = QcSample::where('dispatch_id', $dispatch->id)->get();
+        $this->assertCount(2, $samples);
+        $this->assertCount(2, $samples->pluck('sample_no')->unique());
     }
 
     public function test_completed_dispatched_orders_include_sample_age_and_test_details()

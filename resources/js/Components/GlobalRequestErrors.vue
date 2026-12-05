@@ -40,7 +40,8 @@ function showResponse(response, config) {
     // Prefer the API's message and keep raw HTML and debug exceptions out of the page.
     const detail = !data?.exception && !data?.trace &&
         [data?.message, data?.error].find(value => typeof value === 'string' && value.trim());
-    let message = detail || (status ? status + ' ' + (response.statusText || 'Request failed')
+    let message = detail || (status >= 500 ? `The server could not complete the request (HTTP ${status}).`
+        : status ? status + ' ' + (response.statusText || 'Request failed')
         : 'No response received. Check your connection and try again.');
     if (data?.error_reference) message += ' (Reference ' + data.error_reference + ')';
     show(message, config);
@@ -80,10 +81,22 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <section v-if="messages.length" role="alert" aria-label="Request errors"
-        class="border-l-4 border-red-600 bg-red-50 px-4 py-2 text-sm text-red-900">
-        <ul class="mx-auto max-w-7xl space-y-1 break-words">
-            <li v-for="message in messages" :key="message">{{ message }}</li>
-        </ul>
-    </section>
+    <Teleport to="body">
+        <aside v-if="messages.length" aria-label="Request notification"
+            class="fixed inset-x-3 bottom-4 z-[1200] flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-xl sm:left-auto sm:right-5 sm:w-96 dark:border-slate-700 dark:bg-slate-900">
+            <span aria-hidden="true" class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">
+                <i class="pi pi-exclamation-circle"></i>
+            </span>
+            <div role="alert" class="min-w-0 flex-1 py-1">
+                <p class="text-sm font-semibold text-slate-900 dark:text-white">Request failed</p>
+                <ul class="mt-1 max-h-[40vh] space-y-1 overflow-y-auto break-words text-sm leading-5 text-slate-700 dark:text-slate-200">
+                    <li v-for="message in messages" :key="message">{{ message }}</li>
+                </ul>
+            </div>
+            <button type="button" aria-label="Dismiss error notification" @click="show([])"
+                class="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600 dark:text-slate-300 dark:hover:bg-slate-800">
+                <i aria-hidden="true" class="pi pi-times"></i>
+            </button>
+        </aside>
+    </Teleport>
 </template>

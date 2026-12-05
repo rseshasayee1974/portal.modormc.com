@@ -3,7 +3,7 @@ import { usePermissions } from '@/Composables/usePermissions';
 import { entityToday, entityLocaleDate, entityAddDays } from '@/Utils/entityDateTime';
 import { useForm, Link, router, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
-import { ref, computed, watch, nextTick, onUnmounted } from 'vue';
+import { ref, computed, watch, nextTick, onUnmounted, useId } from 'vue';
 import BaseInput from '@/Components/Base/BaseInput.vue';
 import BaseSelect from '@/Components/Base/BaseSelect.vue';
 import BaseField from '@/Components/Base/BaseField.vue';
@@ -55,6 +55,7 @@ const initialDispatch = initialOrder?.dispatches?.find((dispatch: any) => dispat
 const initialKey = initialDispatch ? `dispatch:${initialDispatch.id}` : null;
 const form = useForm({
     execute_after_create: false,
+    additional_sample: false,
     test_type_id: null as number | null,
     sales_order_id: initialOrder?.id || null,
     source_keys: initialKey ? [initialKey] : [] as string[],
@@ -211,11 +212,22 @@ const editing = computed(() => formMode.value === 'edit');
 const editorSource = ref<any>(null);
 const editingSample = ref<any>(props.sample || null);
 const sourceKey = ref<string | null>(initialKey);
-const formTarget = ref<HTMLElement | null>(null);
-const createTarget = ref<HTMLElement | null>(null);
+const editorId = useId();
 const editorElement = ref<HTMLElement | null>(null);
-const editorTarget = computed(() => editing.value && !props.isEditing ? formTarget.value : createTarget.value);
 const activeRowKey = computed(() => editing.value ? editorSource.value?.key : null);
+const targetId = (key?: string) => key ? editorId + '-row-' + key : editorId + '-create';
+const mountedRowKey = ref<string | null>(null);
+watch(activeRowKey, async key => {
+    mountedRowKey.value = null;
+    if (key) {
+        // PrimeVue creates the expansion cell after the row state updates.
+        await nextTick();
+        if (activeRowKey.value !== key) return;
+        mountedRowKey.value = key;
+        await nextTick();
+        if (activeRowKey.value === key) editorElement.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+});
 const expandedRows = computed(() => activeRowKey.value ? { [activeRowKey.value]: true } : {});
 const defaults = form.data();
 const preferredTestType = () => (props.testTypes || []).find(type => /compressive/i.test(type.name))?.id || props.testTypes?.[0]?.id || null;
@@ -422,6 +434,12 @@ const openCreateTest = (row?: any) => {
     if (props.directory) { pickerSearch.value = ''; findSources(1); }
     void scrollToForm();
 };
+const startAdditionalSample = () => {
+    const row = editorSource.value;
+    if (!row?.dispatch?.id || !row.order?.id || !canCreateSamples.value) return;
+    loadSource({ ...row, sample: null, test: null });
+    form.additional_sample = true;
+};
 const openEditor = (row: any) => {
     formMode.value = 'edit';
     loadSource(row);
@@ -430,7 +448,6 @@ const openEditor = (row: any) => {
         statusFilter.value = 'All';
         loadSearch.value = '';
     }
-    void scrollToForm();
 };
 const closeEditor = () => {
     if (props.isEditing) emit('cancel');
@@ -439,6 +456,11 @@ const closeEditor = () => {
         sourceKey.value = null;
         loadSource();
     }
+};
+const toggleEditor = (row: any) => {
+    if (!row.sample || !can('QC_SAMPLE.UPDATE')) return;
+    if (activeRowKey.value === row.key) closeEditor();
+    else openEditor(row);
 };
 const mouldOptions = [
     { label: '150 x 150 x 150 mm', value: '150x150x150 mm' },
@@ -478,7 +500,7 @@ const submit = () => {
     const success = () => emit('saved');
     if (editing.value) {
         form.transform(data => {
-            const { schedule_milestones, test_type_ids, test_type_id, execute_after_create, ...metadata } = data;
+            const { schedule_milestones, test_type_ids, test_type_id, execute_after_create, additional_sample, ...metadata } = data;
             if (metadata.sales_order_id) return metadata;
             const { sales_order_id, source_keys, ...details } = metadata;
             return details;
@@ -496,7 +518,7 @@ const submit = () => {
 
 <template>
     <div class="sample-form min-w-0 space-y-4 text-sm text-slate-700 dark:text-slate-200">
-        <div ref="createTarget" class="min-w-0"></div>
+        <div :id="targetId()" class="min-w-0"></div>
 
         <div v-if="!isEditing" class="min-w-0">
             <BaseDataTable :value="filteredRows" dataKey="key" paginator lazy :rows="30" :totalRecords="directory?.total ?? 0"
@@ -519,6 +541,12 @@ const submit = () => {
                 </template>
                 <Column header="Test / Sample" style="min-width: 190px">
                     <template #body="{ data }">
+                        <button v-if="data.sample && can('QC_SAMPLE.UPDATE')" type="button"
+                            class="mb-1 flex items-center gap-1 rounded px-1 py-1 text-xs font-semibold text-indigo-700 hover:underline dark:text-indigo-300"
+                            :aria-expanded="activeRowKey === data.key" @click.stop="toggleEditor(data)">
+                            <i :class="activeRowKey === data.key ? 'pi pi-chevron-down' : 'pi pi-chevron-right'" aria-hidden="true"></i>
+                            {{ activeRowKey === data.key ? 'Close editor' : 'Edit sample' }}
+                        </button>
                         <Link v-if="data.test" :href="route('quality.tests.execute', data.test.id)"
                             class="block font-medium text-indigo-600 hover:text-indigo-700 hover:underline dark:text-indigo-300 dark:hover:text-indigo-200">
                             {{ data.test.test_no }}</Link>
@@ -571,8 +599,8 @@ const submit = () => {
                             @click.stop="openActions($event, data)" />
                     </template>
                 </Column>
-                <template #expansion>
-                    <div ref="formTarget" class="min-w-0 p-3"></div>
+                <template #expansion="{ data }">
+                    <div :id="targetId(data.key)" class="min-w-0 p-3"></div>
                 </template>
                 <template #empty>
                     <p class="py-6 text-center text-sm text-slate-500">No 7-day, 15-day or 28-day loads or samples match
@@ -632,7 +660,7 @@ const submit = () => {
             </div>
         </Popover>
 
-        <Teleport :to="editorTarget || 'body'" :disabled="!editorTarget">
+        <Teleport v-if="!activeRowKey || mountedRowKey === activeRowKey" defer :key="activeRowKey" :to="`[id='${targetId(activeRowKey)}']`">
             <section v-if="editing || canCreateTests" id="sample-create-editor" ref="editorElement"
                 class="min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
                 <div class="flex flex-wrap items-center justify-between gap-3 p-5">
@@ -667,6 +695,8 @@ const submit = () => {
                             <BaseSelect v-model="sourceKey" label="Load / Sample" required :options="sourceOptions"
                                 optionLabel="label" optionValue="value" :filter="!directory" placeholder="Select a load or sample"
                                 :error="form.errors.source_keys || form.errors.sample_id" />
+                            <BaseButton v-if="existingSample && editorSource?.dispatch?.id && editorSource?.order?.id && canCreateSamples"
+                                type="button" label="Add another sample for this load" severity="secondary" @click="startAdditionalSample" />
                             <div v-if="pickerTotal > 30" class="flex items-center gap-3">
                                 <button type="button" :disabled="pickerPage <= 1" @click="findSources(pickerPage - 1)">Previous sources</button>
                                 <span>{{ pickerPage }} / {{ Math.ceil(pickerTotal / 30) }}</span>

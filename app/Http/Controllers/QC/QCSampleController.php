@@ -89,6 +89,7 @@ class QCSampleController extends Controller
 
         $validated = $request->validate([
             'execute_after_create' => 'sometimes|boolean',
+            'additional_sample' => 'sometimes|boolean',
             'sales_order_id' => 'nullable|integer',
             'source_keys' => 'required_with:sales_order_id|array|min:1',
             'source_keys.*' => ['required', 'string', 'distinct', 'regex:/^(batch|dispatch):[0-9]+$/'],
@@ -594,7 +595,9 @@ class QCSampleController extends Controller
                 ->when($sample, fn($q) => $q->where('id', '!=', $sample->id))
                 ->where(fn($q) => $q->when($batch, fn($q) => $q->where('batch_id', $batch->id))
                     ->when($dispatch, fn($q) => $q->orWhere('dispatch_id', $dispatch->id)))->exists();
-            if ($used || isset($seen[$identity])) {
+            $sameLoad = $dispatch && (($sample && (int) $sample->dispatch_id === (int) $dispatch->id)
+                || (!$sample && !empty($input['additional_sample'])));
+            if (($used && !$sameLoad) || isset($seen[$identity])) {
                 throw ValidationException::withMessages(['source_keys' => 'A selected production row has already been sent for testing.']);
             }
             $seen[$identity] = true;
