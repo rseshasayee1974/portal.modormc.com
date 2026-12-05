@@ -275,9 +275,9 @@
                     @endif
                     @php $shipCityPin = $formatCityPin($data['ship_to']['city'] ?? '', $data['ship_to']['pin'] ?? ''); @endphp
                     @if($shipCityPin !== '') <div class="capitalize">{{ $shipCityPin }}</div> @endif
-                    @if($hasValue($data['ship_to']['district'] ?? null))
+                    {{-- @if($hasValue($data['ship_to']['district'] ?? null))
                         <div class="capitalize">District: {{ $data['ship_to']['district'] }}</div>
-                    @endif
+                    @endif --}}
                     @if($data['is_sales_invoice'] ?? false)
                         <div class="capitalize">{{ implode(', ', array_filter([$data['ship_to']['state'] ?? '', $data['ship_to']['country'] ?? ''])) }}</div>
                     @endif
