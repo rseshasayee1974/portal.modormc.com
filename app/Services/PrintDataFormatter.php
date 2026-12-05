@@ -590,15 +590,20 @@ class PrintDataFormatter
     public static function taxInvoiceAddresses($partner, $site): array
     {
         $billTo = self::formatPartner($partner);
-        $shipTo = self::formatShipTo($site, $billTo);
         $siteLines = array_filter([
             trim((string) $site?->site_address_1),
             trim((string) $site?->site_address_2),
         ], fn ($line) => $line !== '');
-        if ($siteLines) {
-            $shipTo['address'] = implode(', ', $siteLines);
-        }
-        $shipTo['gstin'] = $site?->gstin ?: $billTo['gstin'];
+        $shipTo = [
+            'name' => (string) $site?->name,
+            'address' => implode(', ', $siteLines),
+            'city' => (string) $site?->city,
+            'district' => trim((string) $site?->district),
+            'state' => (string) $site?->state,
+            'country' => (string) $site?->country,
+            'pin' => (string) $site?->zipcode,
+            'gstin' => (string) $site?->gstin,
+        ];
 
         return ['bill_to' => $billTo, 'ship_to' => $shipTo];
     }
@@ -1246,12 +1251,9 @@ class PrintDataFormatter
         if ($partner) {
             $partner->loadMissing(['addresses', 'contacts.addresses']);
         }
-        $data['bill_to'] = self::formatPartner($partner);
-
-        $site = $invoice->unloadSite ?? $dispatch?->unloadSite ?? $dispatch?->salesOrder?->site ?? $dispatch?->customerPO?->site;
-        if (!$site && $customerPO) $site = $customerPO->site;
-        if (!$site && $salesOrder) $site = $salesOrder->site;
-        $data['ship_to'] = self::formatShipTo($site, $data['bill_to']);
+        $addresses = self::taxInvoiceAddresses($partner, $invoice->unloadSite);
+        $data['bill_to'] = $addresses['bill_to'];
+        $data['ship_to'] = $addresses['ship_to'];
 
         $salesExec        = $dispatch?->salesExecutive ?: ($salesOrder?->salesExecutive ?: null);
         $salesPersonName  = self::formatSalesExecutiveName($salesExec);

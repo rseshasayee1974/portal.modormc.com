@@ -33,6 +33,7 @@ class TaxInvoiceAddressTest extends TestCase
         $end = strpos($template, '<!-- Col 3: Customer Ref -->', $start);
         $data = PrintDataFormatter::taxInvoiceAddresses($this->customer(), new Site([
             'name' => 'Delivery Site', 'site_address_1' => 'Shipping Road', 'site_address_2' => 'Gate 2', 'city' => 'Madurai', 'zipcode' => '625001',
+            'district' => 'Madurai', 'state' => 'Tamil Nadu', 'country' => 'India',
         ]));
         return Blade::render('<table><tr>'.substr($template, $start, $end - $start).'</tr></table>', [
             'billTo' => $data['bill_to'], 'shipTo' => $data['ship_to'], 'pdfSettings' => $settings,
@@ -48,15 +49,23 @@ class TaxInvoiceAddressTest extends TestCase
         $this->assertSame('Shipping Road, Gate 2', $data['ship_to']['address']);
         $this->assertSame('Madurai', $data['ship_to']['city']);
         $this->assertSame('625001', $data['ship_to']['pin']);
-        $this->assertSame('33TEST1234A1Z5', $data['ship_to']['gstin']);
+        $this->assertSame('', $data['ship_to']['gstin']);
     }
 
-    public function test_customer_address_is_the_fallback_when_no_shipping_site_exists(): void
+    public function test_a_partial_site_does_not_borrow_the_billing_street_city_or_pin(): void
+    {
+        $data = PrintDataFormatter::taxInvoiceAddresses($this->customer(), new Site(['name' => 'Delivery Site', 'district' => 'Tiruppur']));
+        $this->assertSame('Delivery Site', $data['ship_to']['name']);
+        $this->assertSame('Tiruppur', $data['ship_to']['district']);
+        foreach (['address', 'city', 'state', 'pin'] as $field) {
+            $this->assertSame('', $data['ship_to'][$field]);
+        }
+    }
+
+    public function test_shipping_address_is_empty_when_no_unload_site_exists(): void
     {
         $data = PrintDataFormatter::taxInvoiceAddresses($this->customer(), null);
-        $this->assertSame($data['bill_to']['address'], $data['ship_to']['address']);
-        $this->assertSame($data['bill_to']['name'], $data['ship_to']['name']);
-        $this->assertSame($data['bill_to']['pin'], $data['ship_to']['pin']);
+        $this->assertSame([], array_filter($data['ship_to']));
         $empty = PrintDataFormatter::taxInvoiceAddresses(null, null);
         $this->assertSame('', $empty['bill_to']['address']);
         $this->assertSame('', $empty['ship_to']['address']);
@@ -79,6 +88,8 @@ class TaxInvoiceAddressTest extends TestCase
             $this->assertSame($bill, str_contains($html, 'Billing Road Suite 4'));
             $this->assertSame($ship, str_contains($html, '>Customer Shipping Address</div>'));
             $this->assertSame($ship, str_contains($html, 'Shipping Road, Gate 2'));
+            $this->assertSame($ship, str_contains($html, 'District: Madurai'));
+            $this->assertSame($ship, str_contains($html, 'Tamil Nadu, India'));
         }
         $html = $this->renderAddresses([]);
         $this->assertStringContainsString('Billing Road Suite 4', $html);

@@ -70,8 +70,7 @@
     // Customer Billing & Shipping
     $partner ??= $firstDispatch?->customer ?? $salesOrder?->customer ?? $customerPO?->patron;
     $partner?->loadMissing(['addresses', 'contacts.addresses']);
-    $shippingSite = $inv?->unloadSite ?? $firstDispatch?->unloadSite ?? $salesOrder?->site ?? $customerPO?->site;
-    $customerAddresses = \App\Services\PrintDataFormatter::taxInvoiceAddresses($partner, $shippingSite);
+    $customerAddresses = \App\Services\PrintDataFormatter::taxInvoiceAddresses($partner, $inv?->unloadSite);
     $billTo = $customerAddresses['bill_to'];
     $shipTo = $customerAddresses['ship_to'];
     $pdfSettings = \App\Services\PrintDataFormatter::getCustomSettings((int) ($inv?->plant_id ?? $plant?->id), 'invoices')['pdf'] ?? [];
@@ -700,12 +699,24 @@
                 <td>
                     @if ($pdfSettings['ship_to'] ?? true)
                         <div class="box-heading">Customer Shipping Address</div>
-                        <div class="info-line font-bold">{{ strtoupper($shipTo['name']) }}</div>
-                        <div class="info-line">
-                            {{ $shipTo['address'] }}<br>
-                            {{ $shipTo['city'] }} - {{ $shipTo['pin'] }}
-                        </div>
-                        <div class="info-line"><strong>GSTIN :</strong> {{ $shipTo['gstin'] }}</div>
+                        @if($shipTo['name'])
+                            <div class="info-line font-bold">{{ strtoupper($shipTo['name']) }}</div>
+                        @endif
+                        @if($shipTo['address'])
+                            <div class="info-line">{{ $shipTo['address'] }}</div>
+                        @endif
+                        @if($shipTo['city'] || $shipTo['pin'])
+                            <div class="info-line">{{ implode(' - ', array_filter([$shipTo['city'], $shipTo['pin']])) }}</div>
+                        @endif
+                        @if($shipTo['district'])
+                            <div class="info-line">District: {{ $shipTo['district'] }}</div>
+                        @endif
+                        @if($shipTo['state'] || $shipTo['country'])
+                            <div class="info-line">{{ implode(', ', array_filter([$shipTo['state'], $shipTo['country']])) }}</div>
+                        @endif
+                        @if($shipTo['gstin'])
+                            <div class="info-line"><strong>GSTIN :</strong> {{ $shipTo['gstin'] }}</div>
+                        @endif
                     @endif
                 </td>
 
