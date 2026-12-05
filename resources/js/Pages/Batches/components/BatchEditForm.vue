@@ -47,6 +47,7 @@ interface BatchMaterial {
     deviation_quantity?: number;
     uom_id: number | null;
     runs: (number | null)[];
+    allocatedFromTotal?: boolean;
     product?: { title: string };
 }
 
@@ -108,8 +109,9 @@ const blankMaterial = (): BatchMaterial => ({
 });
 
 const page = usePage();
+const runSuffix = /\s*[-–—]?\s*Run\s*[-–—]?\s*(\d+)\s*$/i;
 const storedRunCount = (batch: any): number => Math.max(0, ...(batch?.materials ?? []).map(
-    (item: any) => Number(String(item.material_name).match(/Run (\d+)/i)?.[1] || 0)
+    (item: any) => Number(String(item.material_name).match(runSuffix)?.[1] || 0)
 ));
 
 const form = useForm({
@@ -381,7 +383,7 @@ const applyBatchToForm = (newBatch: any) => {
         if (!grouped[`product-${item.product_id}`]) {
             grouped[`product-${item.product_id}`] = {
                 product_id: item.product_id,
-                material_name: item.material_name?.split(' - Run')[0] || item.product?.title || '',
+                material_name: item.material_name?.replace(runSuffix, '').trim() || item.product?.title || '',
                 target_qty: 0,
                 uom_id: item.uom_id ?? null,
                 rawItems: [],
@@ -394,25 +396,32 @@ const applyBatchToForm = (newBatch: any) => {
     const runsCount = numberOfRuns.value;
     form.materials = Object.values(grouped).map((group: any) => {
         const runsArray = Array(runsCount).fill(null);
-        const hasRunNames = group.rawItems.some((item: any) => /Run \d+/i.test(item.material_name));
+        const hasRunNames = group.rawItems.some((item: any) => runSuffix.test(item.material_name));
+        let allocatedFromTotal = false;
 
         if (hasRunNames) {
             group.rawItems.forEach((item: any) => {
-                const match = String(item.material_name).match(/Run (\d+)/i);
+                const match = String(item.material_name).match(runSuffix);
                 if (match) {
                     const runIdx = parseInt(match[1]) - 1;
                     if (runIdx >= 0 && runIdx < runsCount) {
-                        runsArray[runIdx] = item.actual_qty == null ? null : Number(item.actual_qty);
+                        if (item.actual_qty != null) runsArray[runIdx] = (runsArray[runIdx] ?? 0) + Number(item.actual_qty);
                     }
                 }
             });
         } else {
-            const totalActual = group.rawItems.reduce((sum: number, item: any) => sum + Number(item.actual_qty || 0), 0);
+            const materialTotal = group.rawItems.reduce((sum: number, item: any) => sum + Number(item.actual_qty || 0), 0);
+            const totalActual = materialTotal || enteredActualQty(newBatch, group.product_id);
             const size = Number(form.batch_size || 1);
-            if (totalActual > 0 && (runsCount === 1 || isLocked.value)) {
+            if (totalActual != null && runSizes.value.length === runsCount) {
+                allocatedFromTotal = runsCount > 1;
+                let allocated = 0;
+                let volume = 0;
                 for (let i = 0; i < runsCount; i++) {
-                    const runSz = runSizes.value[i] || 0;
-                    runsArray[i] = Number((totalActual * (runSz / size)).toFixed(3));
+                    volume += runSizes.value[i];
+                    const cumulative = i === runsCount - 1 ? totalActual : Number((totalActual * volume / size).toFixed(3));
+                    runsArray[i] = Number((cumulative - allocated).toFixed(3));
+                    allocated = cumulative;
                 }
             }
         }
@@ -424,6 +433,7 @@ const applyBatchToForm = (newBatch: any) => {
             entered_actual_qty: enteredActualQty(newBatch, group.product_id),
             uom_id: group.uom_id,
             runs: runsArray,
+            allocatedFromTotal,
         };
     });
 };
@@ -987,28 +997,12 @@ watch([() => props.batch?.id, liveRun], ([, run]) => {
     displayRunQuantities.value = Object.fromEntries(run.quantities);
 }, { immediate: true });
 
-const fullRunQuantities = computed(() => {
-    const materials = moistureMaterialsForCalculation.value;
-    return materials && moistureTargets.value?.(materials, mixerCapacity.value, mixerCapacity.value).targets;
-});
-
 const batchMoistureResult = computed(() => {
     const materials = moistureMaterialsForCalculation.value;
     return materials && moistureTargets.value?.(materials, Number(form.batch_size), mixerCapacity.value);
 });
 
 const correctedBatchQuantities = computed(() => batchMoistureResult.value?.targets);
-
-const actualInputQuantity = (item: BatchMaterial) => {
-    const id = Number(item.product_id);
-    const total = item.entered_actual_qty;
-    if (total == null || !(form.batch_size > 0)) return null;
-    if (correctedBatchQuantities.value?.get(id) === total) {
-        const firstRun = fullRunQuantities.value?.get(id);
-        if (firstRun !== undefined) return Number(firstRun.toFixed(runPrecision(item)));
-    }
-    return Number((total * mixerCapacity.value / form.batch_size).toFixed(runPrecision(item)));
-};
 
 const updateActualQuantity = (item: BatchMaterial, value: number | null) => {
     const id = Number(item.product_id);
@@ -1775,6 +1769,11 @@ console.log('test');
                                                         Generated run tolerance is &plusmn;2 for admixture and &plusmn;{{ actualConsumptionVariation }} for other materials.
                                                     </td>
                                                 </tr>
+                                                <tr v-if="form.materials.some(material => material.allocatedFromTotal)">
+                                                    <td :colspan="form.materials.length + 1" class="px-4 py-2 text-xs text-slate-600">
+                                                        For materials saved only as a batch total, run weights are estimated by run volume.
+                                                    </td>
+                                                </tr>
                                                 <!-- Runs Rows -->
                                                 <tr v-for="runIdx in numberOfRuns" :key="runIdx">
                                                     <td :data-export-label="`Run ${runIdx} Actual`"
@@ -1790,6 +1789,7 @@ console.log('test');
                                                             :modelValue="form.materials[index].runs?.[runIdx - 1]"
                                                             @update:modelValue="setMeasuredRun(item, runIdx - 1, $event == null ? null : Number($event))"
                                                             :disabled="isLocked"
+                                                            :placeholder="isLocked ? 'No saved reading' : undefined"
                                                             :minFractionDigits="Math.min(runPrecision(item), 2)"
                                                             :maxFractionDigits="Math.min(runPrecision(item), 2)" size="small"
                                                             :fluid="true"
@@ -1803,7 +1803,7 @@ console.log('test');
                                                         Total Actual</td>
                                                     <td v-for="(item, index) in form.materials" :key="index"
                                                         class="border-r border-slate-200 px-3 py-2 font-black text-center text-xs text-slate-800 bg-white">
-                                                        {{ calculations.productionTotalActual(actualInputQuantity(item), form.batch_size, mixerCapacity).toLocaleString('en-US', { useGrouping: false, minimumFractionDigits: Math.min(materialPrecision(item), 2), maximumFractionDigits: 2 }) }}
+                                                        {{ calculations.totalActual(item).toLocaleString('en-US', { useGrouping: false, minimumFractionDigits: Math.min(materialPrecision(item), 2), maximumFractionDigits: 2 }) }}
                                                     </td>
                                                 </tr>
                                                 <!-- Deviation Row -->

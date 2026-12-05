@@ -870,7 +870,7 @@ class BatchController extends Controller
                     'product_id' => $item->product_id,
                     'material_name' => $item->material_name,
                     'target_qty' => (float)$item->target_qty,
-                    'actual_qty' => (float)$item->actual_qty,
+                    'actual_qty' => $item->actual_qty === null ? null : (float) $item->actual_qty,
                     'deviation_quantity' => (float)$item->deviation_quantity,
                     'uom_id' => $item->uom_id,
                     'product' => $item->product_id ? [
