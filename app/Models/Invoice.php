@@ -1022,6 +1022,7 @@ class Invoice extends Model implements Postable
             $invoiceHeaderData = [
                 'plant_id'         => $plantId,
                 'partner_id'       => $params['partner_id'] ?? ($type === 'Bill' ? $source->vendor_id : $source->customer_id),
+                'unload_site_id'   => $source instanceof Dispatch ? $source->unload_site_id : null,
                 'account_id'       => $params['account_id'] ?? null,
                 'invoice_type'     => $type,
                 'invoice_label'    => $params['invoice_label'] ?? ($type === 'Bill' ? 'Purchase' : 'Dispatch'),

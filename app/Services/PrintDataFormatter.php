@@ -26,6 +26,7 @@ use App\Models\PurchaseOrder;
 use App\Models\CustomerPO;
 use App\Models\Quotation;
 use App\Models\SalesOrder;
+use App\Models\Site;
 use App\Models\TermsCondition;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -585,6 +586,19 @@ class PrintDataFormatter
             'state'   => $site?->state ?: $billTo['state'],
             'pin'     => $site?->zipcode ?: ($site?->pincode ?: $billTo['pin']),
         ];
+    }
+
+    public static function invoiceUnloadSite(?Invoice $invoice, Collection $dispatches): ?Site
+    {
+        if (!$invoice) return null;
+        $siteId = $invoice->unload_site_id;
+        if (!$siteId) {
+            $ids = $dispatches->pluck('unload_site_id')->filter()->unique();
+            if ($ids->count() !== 1) return null;
+            $siteId = $ids->first();
+        }
+
+        return Site::withTrashed()->where('plant_id', $invoice->plant_id)->find($siteId);
     }
 
     public static function taxInvoiceAddresses($partner, $site): array
@@ -1251,7 +1265,7 @@ class PrintDataFormatter
         if ($partner) {
             $partner->loadMissing(['addresses', 'contacts.addresses']);
         }
-        $addresses = self::taxInvoiceAddresses($partner, $invoice->unloadSite);
+        $addresses = self::taxInvoiceAddresses($partner, self::invoiceUnloadSite($invoice, $dispatches));
         $data['bill_to'] = $addresses['bill_to'];
         $data['ship_to'] = $addresses['ship_to'];
 

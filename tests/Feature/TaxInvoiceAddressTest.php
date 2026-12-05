@@ -9,6 +9,7 @@ namespace Tests\Feature;
 
 use App\Models\Address;
 use App\Models\Contact;
+use App\Models\Invoice;
 use App\Models\Patron;
 use App\Models\Site;
 use App\Services\PrintDataFormatter;
@@ -69,6 +70,22 @@ class TaxInvoiceAddressTest extends TestCase
         $empty = PrintDataFormatter::taxInvoiceAddresses(null, null);
         $this->assertSame('', $empty['bill_to']['address']);
         $this->assertSame('', $empty['ship_to']['address']);
+    }
+
+    public function test_print_uses_the_dispatch_site_when_the_invoice_site_is_null(): void
+    {
+        $this->assertSame(':memory:', config('database.connections.sqlite.database'));
+        DB::statement('CREATE TABLE mm_sites (id INTEGER PRIMARY KEY, plant_id INTEGER, site_address_1 TEXT, deleted_at TEXT)');
+        DB::table('mm_sites')->insert([
+            ['id' => 11, 'plant_id' => 1, 'site_address_1' => 'Dispatch Road'],
+            ['id' => 12, 'plant_id' => 1, 'site_address_1' => 'Invoice Road'],
+        ]);
+        $invoice = new Invoice(['plant_id' => 1, 'unload_site_id' => null]);
+        $dispatches = collect([['unload_site_id' => 11], ['unload_site_id' => 11]]);
+        $this->assertSame('Dispatch Road', PrintDataFormatter::invoiceUnloadSite($invoice, $dispatches)?->site_address_1);
+
+        $invoice->unload_site_id = 12;
+        $this->assertSame('Invoice Road', PrintDataFormatter::invoiceUnloadSite($invoice, $dispatches)?->site_address_1);
     }
 
     public function test_customer_direct_address_still_works_without_contacts(): void
