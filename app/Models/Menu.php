@@ -30,6 +30,18 @@ class Menu extends Model
         'published' => 'boolean',
     ];
 
+    public static function installMobileAppPermissionsMenu(): void
+    {
+        $settingsId = static::where('menutype', 1)->whereRaw('LOWER(alias) = ?', ['setting'])->value('id');
+        if (!$settingsId) return;
+
+        static::updateOrCreate(['alias' => 'mobile-app-permissions'], [
+            'menutype' => 2, 'title' => 'Mobile App Permissions', 'link' => 'membership/mobile-app-permissions',
+            'icon' => 'DevicePhoneMobileIcon', 'published' => true, 'parent_id' => $settingsId,
+            'level' => 1, 'ordering' => 12, 'permission_name' => 'MOBILE_MODULE_PERMISSION.VIEW',
+        ]);
+    }
+
     public function children()
     {
         return $this->hasMany(Menu::class, 'parent_id')->orderBy('ordering');

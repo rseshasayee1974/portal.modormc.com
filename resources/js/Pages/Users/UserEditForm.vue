@@ -192,7 +192,7 @@ const submit = async () => {
                 <!-- Basic Fields -->
                 <div class="col-span-12 md:col-span-3">
                     <BaseInput v-model="form.username" label="Username" :required="true" :disabled="mode === 'view'"
-                        :error="form.errors.username" />
+                        autocomplete="off" :error="form.errors.username" />
                 </div>
                 <div class="col-span-12 md:col-span-3">
                     <BaseInput v-model="form.email" label="Email Address" :required="true"

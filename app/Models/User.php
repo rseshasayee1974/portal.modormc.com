@@ -348,6 +348,11 @@ class User extends Authenticatable implements MustVerifyEmail
         });
     }
 
+    public function canManageMobileAppPermissions(): bool
+    {
+        return $this->roles->contains(fn ($role) => $role->canManageMobileAppPermissions());
+    }
+
     public function canChooseInvoiceCopy(): bool
     {
         return $this->isContextAdministrator();

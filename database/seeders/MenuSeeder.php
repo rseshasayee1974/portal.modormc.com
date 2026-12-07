@@ -43,7 +43,6 @@ class MenuSeeder extends Seeder
 
             // Sidebar: Membership (parent_id = 8)
             ['id' => 13, 'menutype' => 2, 'title' => 'User',             'alias' => 'Users',              'link' => 'membership/users',              'icon' => 'UsersIcon',                   'published' => 1, 'parent_id' => 8,  'level' => 1, 'ordering' => 1, 'permission_name' => 'USER.VIEW'],
-            ['id' => 112, 'menutype' => 2, 'title' => 'Mobile App Permissions', 'alias' => 'mobile-app-permissions', 'link' => 'membership/mobile-app-permissions', 'icon' => 'DevicePhoneMobileIcon', 'published' => 1, 'parent_id' => 8, 'level' => 1, 'ordering' => 2, 'permission_name' => 'MOBILE_MODULE_PERMISSION.VIEW'],
             ['id' => 14, 'menutype' => 2, 'title' => 'Personnel',        'alias' => 'personnel',          'link' => 'membership/personnel',          'icon' => 'IdentificationIcon',          'published' => 1, 'parent_id' => 8,  'level' => 1, 'ordering' => 2, 'permission_name' => 'PERSONNEL.VIEW'],
             ['id' => 15, 'menutype' => 2, 'title' => 'Departments',      'alias' => 'departments',        'link' => 'membership/departments',        'icon' => 'FolderIcon',                  'published' => 1, 'parent_id' => 8,  'level' => 1, 'ordering' => 3, 'permission_name' => 'DEPARTMENT.VIEW'],
             ['id' => 16, 'menutype' => 2, 'title' => 'Designations',     'alias' => 'designations',       'link' => 'membership/designations',       'icon' => 'BriefcaseIcon',               'published' => 1, 'parent_id' => 8,  'level' => 1, 'ordering' => 4, 'permission_name' => 'DESIGNATION.VIEW'],
@@ -151,6 +150,7 @@ class MenuSeeder extends Seeder
                 $menu
             );
         }
+        Menu::installMobileAppPermissionsMenu();
         Menu::updateOrCreate(['alias' => 'opening-balances'], [
             'menutype' => 2, 'title' => 'Opening Balances', 'link' => 'finance/opening-balances',
             'icon' => 'DocumentChartBarIcon', 'published' => 1, 'parent_id' => 9,

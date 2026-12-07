@@ -10,7 +10,6 @@ use App\Models\MobileModulePermission;
 use App\Models\MobilePermission;
 use App\Models\Plant;
 use App\Models\User;
-use App\Services\Mobile\MobileAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -24,7 +23,7 @@ class MobileModulePermissionController extends Controller
     public function page(Request $request)
     {
         $this->authorizeModule('view');
-        abort_unless(MobileAccess::canManageUserAccess($request->user()), 403, 'Only administrators can manage mobile app permissions.');
+        abort_unless($request->user()->canManageMobileAppPermissions(), 403, 'Only Super Admin and SaaS Owner can manage mobile app permissions.');
         $plantId = $this->plantId($request);
         $plantName = Plant::find($plantId)->name;
         $entityId = (int) session('active_entity_id');
@@ -95,7 +94,7 @@ class MobileModulePermissionController extends Controller
 
     private function authorizeManager(Request $request, User $target): void
     {
-        abort_unless(MobileAccess::canManageUserAccess($request->user()), 403, 'Only administrators can manage mobile app permissions.');
+        abort_unless($request->user()->canManageMobileAppPermissions(), 403, 'Only Super Admin and SaaS Owner can manage mobile app permissions.');
         abort_if(!$request->user()->isSystemAdmin() && $target->isSystemAdmin(), 403, 'System administrator access can only be managed by a system administrator.');
     }
 

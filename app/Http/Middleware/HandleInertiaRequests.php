@@ -154,7 +154,10 @@ class HandleInertiaRequests extends Middleware
                 ->whereRaw('LOWER(permission_name) = ?', ['master.all'])->pluck('id')->all(), true);
             $sideNav = \App\Models\Menu::where('menutype', 2)->where('published', true)
                 ->orderBy('ordering')->get()->each->setVisible($navFields)
-                ->filter(function ($item) use ($isSuper, $permissionIndex, $reportMenuAllowed, $contextFullAccess, $masterMenuIds) {
+                ->filter(function ($item) use ($user, $isSuper, $permissionIndex, $reportMenuAllowed, $contextFullAccess, $masterMenuIds) {
+                    if (trim((string) $item->link, '/') === 'membership/mobile-app-permissions') {
+                        return $user->canManageMobileAppPermissions();
+                    }
                    
                     if ($isSuper) return true;
                     if (!$contextFullAccess && isset($masterMenuIds[$item->parent_id]) && !isset($permissionIndex['master.all'])) return false;

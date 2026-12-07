@@ -69,6 +69,11 @@ class Role extends SpatieRole
         return $query->where('status', 'active');
     }
 
+    public function canManageMobileAppPermissions(): bool
+    {
+        return in_array($this->accessCode(), [self::SAAS_OWNER, self::SUPER_ADMIN], true);
+    }
+
     public function grantsSystemAccess(): bool
     {
         return in_array($this->accessCode(), [self::SAAS_OWNER, self::PLATFORM_ADMIN, self::SUPER_ADMIN], true);

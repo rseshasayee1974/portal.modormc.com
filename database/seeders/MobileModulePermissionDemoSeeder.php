@@ -49,11 +49,7 @@ class MobileModulePermissionDemoSeeder extends Seeder
             if ($role) $role->givePermissionTo(Permission::whereIn('module', ['MOBILE_MODULE_PERMISSION', 'MOBILE_PERMISSION'])->get());
         }
         if (Schema::hasTable('mm_menus')) {
-            Menu::updateOrCreate(['alias' => 'mobile-app-permissions'], [
-                'menutype' => 2, 'title' => 'Mobile App Permissions', 'link' => 'membership/mobile-app-permissions',
-                'icon' => 'DevicePhoneMobileIcon', 'published' => 1, 'parent_id' => 8,
-                'level' => 1, 'ordering' => 2, 'permission_name' => $managePermission->name,
-            ]);
+            Menu::installMobileAppPermissionsMenu();
             Menu::updateOrCreate(['alias' => 'mobile-permission-catalog'], [
                 'menutype' => 2, 'title' => 'Mobile Permission Catalog', 'link' => 'settings/mobile-permissions',
                 'icon' => 'DevicePhoneMobileIcon', 'published' => 1, 'parent_id' => 2,
