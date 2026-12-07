@@ -90,7 +90,22 @@ const onUpdated = (userId: number) => {
     router.reload({ only: ['users'] });
 };
 
-// ── WhatsApp Verification ────────────────────────────────────────────────
+const loadingEmail = ref<Record<number, boolean>>({});
+
+const sendVerificationEmail = async (userId: number) => {
+    if (loadingEmail.value[userId]) return;
+    loadingEmail.value[userId] = true;
+    try {
+        const { data } = await axios.post(route('users.email-verification', userId));
+        toast.add({ severity: 'success', summary: 'Verification email', detail: data.message, life: 4000 });
+    } catch (error: any) {
+        const detail = error.response?.data?.message || 'Unable to send the verification email.';
+        toast.add({ severity: 'error', summary: 'Verification email', detail, life: 4000 });
+    } finally {
+        loadingEmail.value[userId] = false;
+    }
+};
+
 const loadingWhatsapp = ref<Record<number, boolean>>({});
 
 const sendWhatsappVerification = async (user: any) => {
@@ -276,7 +291,7 @@ const confirmForceDelete = (id: number) => {
                 </template>
             </Column>
 
-            <Column header="Actions" style="width: 180px">
+            <Column header="Actions" style="width: 215px">
                 <template #body="slotProps">
                     <div class="flex justify-end gap-1">
                         <template v-if="slotProps.data.deleted_at">
@@ -288,6 +303,15 @@ const confirmForceDelete = (id: number) => {
                             />
                         </template>
                         <template v-else>
+                            <BaseActionButton
+                                v-if="!slotProps.data.email_verified_at"
+                                icon="pi pi-envelope"
+                                severity="info"
+                                tooltip="Send verification email"
+                                aria-label="Send verification email"
+                                :loading="loadingEmail[slotProps.data.id]"
+                                @click="sendVerificationEmail(slotProps.data.id)"
+                            />
                             <BaseActionButton
                                 v-if="!slotProps.data.email_verified_at"
                                 icon="pi pi-whatsapp" 

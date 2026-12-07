@@ -8,34 +8,43 @@ Created: 2026-10-15 16:44:52 Asia/Calcutta (UTC+05:30)
     <meta charset="UTF-8">
     <title>Certificate of Concrete Strength - {{ $test->test_no }}</title>
     <style>
-        @page { size: A4 portrait; margin: 16mm 13mm; }
-        body { margin: 0; font: 9pt DejaVu Sans, sans-serif; color: #111; }
+        @page { size: A4 portrait; margin: 13mm 10mm; }
+        body { margin: 0; color: #111; font: 10pt DejaVu Sans, sans-serif; }
         table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-        th, td { border: 1px solid #333; padding: 6px; overflow-wrap: break-word; }
         .page { page-break-after: always; }
         .page:last-child { page-break-after: auto; }
-        .title { border: 1px solid #333; padding: 7px; text-align: center; font-size: 12pt; font-weight: bold; }
-        .metadata td { vertical-align: top; line-height: 1.6; }
-        .section { border: 1px solid #333; border-top: 0; text-align: center; font-weight: bold; padding: 5px; }
-        .summary { font-size: 8pt; }
-        .summary th { font-size: 7pt; padding: 5px 2px; text-align: center; font-weight: normal; }
-        .summary td { padding: 7px 2px; text-align: center; font-size: 7pt; }
+        .brand, .metadata, .signature { border: 1pt solid #222; }
+        .brand td { text-align: center; padding: 12px; }
+        .brand img { max-width: 100px; max-height: 76px; }
+        .name { font-size: 17pt; font-weight: bold; text-transform: uppercase; }
+        .address { margin-top: 4px; font-size: 9pt; }
+        .title, .date { background: #dedede; border: 1pt solid #222; border-top: 0; padding: 6px 9px; font-weight: bold; }
+        .title { text-align: center; font-size: 11pt; }
+        .metadata td { padding: 6px 9px; vertical-align: top; }
+        .label { width: 25%; font-size: 8pt; font-weight: bold; }
+        .date { text-align: right; font-size: 9pt; }
+        .notes, .intro { border: 1pt solid #222; border-top: 0; padding: 8px 10px; }
+        .intro { font-style: italic; }
+        .summary th, .summary td { border: 1pt solid #222; text-align: center; overflow-wrap: break-word; }
+        .summary th { background: #dedede; padding: 8px 2px; font-size: 7pt; }
+        .summary td { padding: 6px 2px; font-size: 7.5pt; }
         .average { font-weight: bold; }
-        .remarks { border: 1px solid #333; border-top: 0; padding: 9px; line-height: 1.6; }
-        .signature { width: 100%; margin-top: 22px; }
-        .signature td { border: 0; padding: 0; width: 50%; vertical-align: top; }
-        .muted { color: #555; font-size: 7pt; }
-        .calculation-note { border: 1px solid #333; border-top: 0; margin: 0; padding: 6px; line-height: 1.4; }
-        .reference { font-size: 7pt; margin-top: 7px; color: #555; }
+        .muted { color: #444; font-size: 7pt; }
+        .notes { font-size: 8pt; line-height: 1.5; }
+        .notes p { margin: 4px 0; }
+        .signature td { width: 50%; text-align: center; vertical-align: bottom; padding: 8px; font-weight: bold; font-size: 9pt; }
+        .signature .space td { height: 40px; vertical-align: top; }
+        .reference { text-align: right; margin-top: 4px; }
     </style>
 </head>
 <body>
 @php
     $number = fn ($value, $precision = 2) => $value !== null ? number_format((float) $value, $precision, '.', '') : '-';
     $date = fn ($value) => $value ? \Carbon\Carbon::parse($value)->format('d/m/Y') : '-';
+    $brand = $reportBrand ?? \App\Services\PrintBrandHeader::resolve(get_defined_vars());
     $pages = collect();
     foreach ($reportSets as $set) {
-        foreach ($set->specimens->sortBy('specimen_index')->chunk(12) as $specimens) {
+        foreach ($set->specimens->sortBy('specimen_index')->chunk(8) as $specimens) {
             $pages->push(['set' => $set, 'specimens' => $specimens->values()]);
         }
     }
@@ -43,55 +52,52 @@ Created: 2026-10-15 16:44:52 Asia/Calcutta (UTC+05:30)
 @foreach ($pages as $pageIndex => $page)
 @php $set = $page['set']; $specimens = $page['specimens']; $dimensions = $set->dimensions; @endphp
 <div class="page">
-    @include('pdfs.partials._brand_header')
-    <div class="title">CERTIFICATE OF CONCRETE STRENGTH</div>
+    <table class="brand"><tr>
+        @if ($brand['logo'])
+            <td style="width:18%"><img src="{{ $brand['logo'] }}" alt="Plant logo"></td>
+        @endif
+        <td><div class="name">{{ $companyName }}</div>
+            <div class="address">{{ $brand['address'] ?: $companyAddress }}</div>
+            @if ($brand['gstin'])<div class="muted">GSTIN {{ $brand['gstin'] }}</div>@endif
+        </td>
+    </tr></table>
+    <div class="title">TEST REPORT ON COMPRESSIVE STRENGTH OF CONCRETE CUBES</div>
     <table class="metadata">
-        <tr><td colspan="2"><strong>Casting date:</strong> {{ $date($set->casting_date) }}</td></tr>
-        <tr>
-            <td><strong>Client name:</strong> {{ $clientName }}<br>{{ $siteAddress }}</td>
-            <td><strong>Project name:</strong> {{ $projectName }}<br><span class="muted">Test: {{ $set->source_test_no }}</span></td>
-        </tr>
+        <tr><td class="label">NAME OF CUSTOMER</td><td>{{ $clientName }}</td></tr>
+        <tr><td class="label">PROJECT / LOCATION</td><td>{{ $projectName }}
+            @if ($siteAddress && $siteAddress !== $projectName && $siteAddress !== 'N/A')<br>{{ $siteAddress }}@endif
+        </td></tr>
     </table>
-    <div class="section">Specimen Summary</div>
-    <table class="metadata">
-        <tr>
-            <td><strong>Grade:</strong> {{ $gradeName ?: '-' }}<br><strong>Identification:</strong> {{ $test->sample?->sample_no }}</td>
-            <td><strong>Place of casting:</strong> {{ $set->place_of_casting ?: $plant?->name }}<br><strong>Slump:</strong> {{ $number($test->sample?->slump_mm, 0) }} mm</td>
-        </tr>
-        <tr><td colspan="2"><strong>Specimen size (L x W x H):</strong> {{ $number($dimensions['length_mm'], 0) }} x {{ $number($dimensions['width_mm'], 0) }} x {{ $number($dimensions['height_mm'], 0) }} mm</td></tr>
-    </table>
-    <div class="section">COMPRESSIVE STRENGTH SUMMARY</div>
+    <div class="date">REPORT DATE &nbsp; {{ $reportDate }}</div>
+    <div class="intro">Compressive strength test results for the concrete cube specimens identified below.</div>
     <table class="summary">
-        <colgroup>
-            <col style="width:8%"><col style="width:11%"><col style="width:5%">
-            <col style="width:8%"><col style="width:9%"><col style="width:8%">
-            <col style="width:9%"><col style="width:9%"><col style="width:11%"><col style="width:10%"><col style="width:12%">
-        </colgroup>
-        <thead>
-            <tr>
-                <th>Specimen<br>ID</th><th>Testing<br>date</th><th>Age<br>(days)</th>
-                <th>Weight<br>(kg)</th><th>Density<br>(kg/m3)</th>
-                <th>Load<br>(kN)</th><th>Strength<br>(MPa)</th><th>Average<br>(MPa)</th><th>Required / target<br>(MPa)</th><th>Remarks</th>
-            </tr>
-        </thead>
+        <thead><tr>
+            <th style="width:12%">Cube ID</th><th>Concrete grade</th>
+            <th style="width:10%">Casting date</th><th style="width:10%">Testing date</th>
+            <th>Age at test (days)</th><th>Weight (kg)</th><th>Density (kg/m³)</th>
+            <th>Failure load (kN)</th><th>Strength (MPa)</th><th>Average (MPa)</th><th>Required strength (MPa)</th>
+        </tr></thead>
         <tbody>
         @foreach ($specimens as $index => $specimen)
             <tr>
                 <td>{{ $specimen->identification_mark ?: $specimen->specimen_index }}@if (!empty($specimen->specimen_code))<br><span class="muted">{{ $specimen->specimen_code }}</span>@endif</td>
-                <td>{{ $date($set->testing_date) }}</td><td>{{ $set->age_days }}</td>
+                <td>{{ $gradeName ?: '-' }}</td><td>{{ $date($set->casting_date) }}</td><td>{{ $date($set->testing_date) }}</td><td>{{ $set->age_days }}</td>
                 <td>{{ $number($specimen->weight_kg, 3) }}</td>
                 <td>{{ $number($specimen->density_kg_m3 ?? ((float) $specimen->weight_kg / $dimensions['volume_m3']), 0) }}</td>
-                <td>{{ $number($specimen->load_kn, 0) }}</td><td>{{ $number($specimen->strength_mpa) }}</td>
+                <td>{{ rtrim(rtrim($number($specimen->load_kn, 3), '0'), '.') }}</td><td>{{ $number($specimen->strength_mpa) }}</td>
                 @if ($index === 0)
                     <td rowspan="{{ $specimens->count() }}" class="average">{{ $number($set->average_strength) }}</td>
                     <td rowspan="{{ $specimens->count() }}" class="average">{{ $number($set->required_strength_mpa) }}</td>
-                    {{-- <td rowspan="{{ $specimens->count() }}" class="average">{{ $number($set->target_achieved_percentage, 1) }}{{ $set->target_achieved_percentage !== null ? '%' : '' }}</td> --}}
                 @endif
-                <td>{{ $index === 0 ? $set->report_remarks : '' }}</td>
             </tr>
         @endforeach
         </tbody>
     </table>
+    <div class="notes">
+        <p>Results apply to the specimens listed above. Specimen size: {{ $number($dimensions['length_mm'], 0) }} x {{ $number($dimensions['width_mm'], 0) }} x {{ $number($dimensions['height_mm'], 0) }} mm.</p>
+        <p>Test method: {{ $test->configuration_snapshot['standard_code'] ?? $test->testType?->standard_reference ?: 'As configured for this test' }}</p>
+        <p>Place of casting: {{ $set->place_of_casting ?: $plant?->name }} &nbsp; | &nbsp; Slump: {{ $number($test->sample?->slump_mm, 0) }} mm</p>
+        @if ($set->report_remarks || $test->remarks)<p><strong>Remarks:</strong> {{ $set->report_remarks }} {{ $test->remarks }}</p>@endif
     @php $excludedCubes = $set->excluded_specimens ?? collect(); @endphp
     @if ($excludedCubes->isNotEmpty() || !empty($set->ctm_calibration_ref) || !empty($set->conformity_status))
         <p class="muted calculation-note">
@@ -110,17 +116,13 @@ Created: 2026-10-15 16:44:52 Asia/Calcutta (UTC+05:30)
     <p class="muted calculation-note">Average = sum of all {{ $set->specimens->count() }} specimen strengths / {{ $set->specimens->count() }}.
         Target achieved = average / required strength x 100.
         Required strength uses the configured benchmark, or grade strength x age reference when no benchmark is configured (7 days: 67%, 14 days: 90%, 28 days: 100%).</p>
-    <div class="remarks">
-        <strong>Remarks</strong><br>
-        {{ $test->remarks }}
-        <p>Results refer only to the specimens identified in this report.</p>
-        <p>Test method: {{ $test->configuration_snapshot['standard_code'] ?? $test->testType?->standard_reference ?: 'As configured for this test' }}</p>
-        <table class="signature"><tr>
-            <td>Prepared by:<br><strong>{{ $test->tester?->username ?: '-' }}</strong></td>
-            <td>Verified by:<br><strong>{{ $test->reviewer?->username ?: 'Awaiting review' }}</strong></td>
-        </tr></table>
+        <p>Prepared by: {{ $test->tester?->username ?: '-' }} &nbsp; | &nbsp; Verified by: {{ $test->reviewer?->username ?: 'Awaiting review' }}</p>
     </div>
-    {{-- <div class="reference">Sample: {{ $test->sample?->sample_no }} | Issued: {{ $reportDate }} | Page {{ $pageIndex + 1 }} of {{ $pages->count() }}</div> --}}
+    <table class="signature">
+        <tr class="space"><td></td><td>For {{ $companyName }}</td></tr>
+        <tr><td>CLIENT / CUSTOMER SIGNATURE</td><td>QA / QC IN CHARGE</td></tr>
+    </table>
+    <div class="reference muted">Sample {{ $test->sample?->sample_no }} &nbsp; | &nbsp; Test {{ $set->source_test_no }} &nbsp; | &nbsp; Page {{ $pageIndex + 1 }} of {{ $pages->count() }}</div>
 </div>
 @endforeach
 </body>

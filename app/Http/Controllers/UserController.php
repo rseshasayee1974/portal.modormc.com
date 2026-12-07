@@ -299,6 +299,25 @@ class UserController extends Controller
         return redirect()->back()->with('success', 'User deleted successfully.');
     }
 
+    public function sendVerificationEmail(User $user)
+    {
+        $this->authorizeModule('edit');
+        $this->ensureUserAccess($user, auth()->user());
+
+        if ($user->hasVerifiedEmail()) {
+            return response()->json(['message' => 'This email address is already verified.'], 409);
+        }
+
+        try {
+            $user->sendEmailVerificationNotification();
+        } catch (\Throwable $exception) {
+            report($exception);
+            return response()->json(['message' => 'Unable to send the verification email. Check the mail settings or use WhatsApp.'], 503);
+        }
+
+        return response()->json(['message' => 'Verification link sent to '.$user->email.'.']);
+    }
+
     /**
      * Generate WhatsApp verification link for the user.
      */

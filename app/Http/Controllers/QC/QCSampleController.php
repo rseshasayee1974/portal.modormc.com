@@ -493,7 +493,7 @@ class QCSampleController extends Controller
             'tests.testType:id,name', 'tests.tester:id,username', 'tester:id,first_name,last_name,employee_code',
             'concreteGrade:id,name', 'material' => $labels('id,title'),
             'customer' => $labels('id,legal_name'), 'batch' => $labels('id,batch_no,status'),
-            'dispatch' => $labels('id,dispatch_no,dispatch_time,dispatch_status'),
+            'dispatch' => $labels('id,sales_order_id,customer_id,dispatch_no,dispatch_time,dispatch_status'),
         ])->when($plantId, fn ($q) => $q->where('plant_id', $plantId))
             ->when($entries !== null, fn ($q) => $q->whereKey($entries->pluck('sample_id')->filter()->unique()->all()))->get();
         $samplesByBatch = $sourceSamples->whereNotNull('batch_id')->keyBy('batch_id');

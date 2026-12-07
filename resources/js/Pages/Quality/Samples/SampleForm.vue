@@ -189,7 +189,7 @@ const sourceRows = (orders: any[] = [], samples: any[] = []) => [...orders.flatM
 ), ...samples.map(sample => ({
     key: `sample:${sample.id}`, sample, batch: sample.batch,
     dispatch: sample.dispatch || {},
-    order: { customer: sample.customer, site: { name: sample.site_name } },
+    order: { id: sample.dispatch?.sales_order_id, customer_id: sample.customer_id, customer: sample.customer, site: { name: sample.site_name } },
     age: currentAge(sample.dispatch?.dispatch_time),
     cancelled: Number(sample.batch?.status) === 5 || sample.dispatch?.dispatch_status === 'Cancelled',
 }))];
@@ -422,7 +422,7 @@ watch(() => form.dispatch_id, async (dispatchId) => {
 }, { immediate: true });
 watch(sourceKey, key => {
     if (!editing.value) loadSource(selectableSources.value.find(row => row.key === key));
-});
+}, { flush: 'sync' });
 const scrollToForm = async () => {
     await nextTick();
     editorElement.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -434,11 +434,16 @@ const openCreateTest = (row?: any) => {
     if (props.directory) { pickerSearch.value = ''; findSources(1); }
     void scrollToForm();
 };
-const startAdditionalSample = () => {
-    const row = editorSource.value;
-    if (!row?.dispatch?.id || !row.order?.id || !canCreateSamples.value) return;
-    loadSource({ ...row, sample: null, test: null });
+const canAddAnotherSample = (row: any) => canCreateSamples.value && !!row?.sample && !!row.dispatch?.id && !row.cancelled;
+const startAdditionalSample = (row: any) => {
+    if (!canAddAnotherSample(row)) return;
+    formMode.value = 'create';
+    sourceKey.value = row.sourceKey || row.key;
+    loadSource({ ...row, sourceKey: 'dispatch:' + row.dispatch.id, sample: null, test: null });
+    form.concrete_grade_id ??= row.sample.concrete_grade_id;
+    form.truck_no ||= row.sample.truck_no || '';
     form.additional_sample = true;
+    void scrollToForm();
 };
 const openEditor = (row: any) => {
     formMode.value = 'edit';
@@ -510,7 +515,9 @@ const submit = () => {
             .post(route('quality.tests.store'), { onSuccess: success });
     } else {
         if (!sourceKey.value) return;
-        form.transform(data => ({ ...data, test_type_ids: data.test_type_id ? [data.test_type_id] : [], schedule_milestones: data.schedule_milestones, execute_after_create: true }))
+        form.transform(({ sales_order_id, source_keys, ...data }) => ({ ...data,
+            ...(data.additional_sample && !sales_order_id ? {} : { sales_order_id, source_keys }),
+            test_type_ids: data.test_type_id ? [data.test_type_id] : [], schedule_milestones: data.schedule_milestones, execute_after_create: true }))
             .post(route('quality.samples.store'), { onSuccess: success });
     }
 };
@@ -620,6 +627,8 @@ const submit = () => {
                         actionRow.test?.test_no || actionRow.sample?.sample_no || actionRow.dispatch.dispatch_no }}</p>
                 <button type="button" class="qc-menu-item" :disabled="!actionRow.sample || !can('QC_SAMPLE.UPDATE')"
                     @click="editAction"><i class="pi pi-pencil" aria-hidden="true"></i>Edit sample</button>
+                <button v-if="canAddAnotherSample(actionRow)" type="button" class="qc-menu-item"
+                    @click="startAdditionalSample(actionRow); actionPopover?.hide()"><i class="pi pi-plus" aria-hidden="true"></i>Add another sample for this load</button>
                 <Link v-if="actionRow.test && can('QC_TEST.VIEW')"
                     :href="route('quality.tests.execute', { test: actionRow.test.id, view: 1 })" class="qc-menu-item"
                     @click="actionPopover?.hide()"><i class="pi pi-eye" aria-hidden="true"></i>View
@@ -695,8 +704,8 @@ const submit = () => {
                             <BaseSelect v-model="sourceKey" label="Load / Sample" required :options="sourceOptions"
                                 optionLabel="label" optionValue="value" :filter="!directory" placeholder="Select a load or sample"
                                 :error="form.errors.source_keys || form.errors.sample_id" />
-                            <BaseButton v-if="existingSample && editorSource?.dispatch?.id && editorSource?.order?.id && canCreateSamples"
-                                type="button" label="Add another sample for this load" severity="secondary" @click="startAdditionalSample" />
+                            <BaseButton v-if="canAddAnotherSample(editorSource)"
+                                type="button" label="Add another sample for this load" severity="secondary" @click="startAdditionalSample(editorSource)" />
                             <div v-if="pickerTotal > 30" class="flex items-center gap-3">
                                 <button type="button" :disabled="pickerPage <= 1" @click="findSources(pickerPage - 1)">Previous sources</button>
                                 <span>{{ pickerPage }} / {{ Math.ceil(pickerTotal / 30) }}</span>

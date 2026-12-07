@@ -382,6 +382,8 @@ Route::middleware([
         Route::get('users/{user}/mobile-permissions', [\App\Http\Controllers\MobileModulePermissionController::class, 'index'])->name('users.mobile-permissions.index');
         Route::put('users/{user}/mobile-permissions', [\App\Http\Controllers\MobileModulePermissionController::class, 'update'])->name('users.mobile-permissions.update');
         Route::delete('users/{user}/mobile-permissions/{module}', [\App\Http\Controllers\MobileModulePermissionController::class, 'destroy'])->name('users.mobile-permissions.destroy');
+        Route::post('users/{user}/email-verification', [UserController::class, 'sendVerificationEmail'])
+            ->middleware('throttle:6,1')->name('users.email-verification');
         Route::get('users/{user}/whatsapp-verification', [UserController::class, 'whatsappVerificationUrl'])->name('users.whatsapp-verification');
         Route::post('users/{id}/restore', [UserController::class, 'restore'])->name('users.restore');
         Route::delete('users/{id}/force-delete', [UserController::class, 'forceDelete'])->name('users.force-delete');
