@@ -1,1 +1,0 @@
-import{k as s,c as o,b as t,o as a}from"./app-BKmZw3fp.js";import{_ as e}from"./ActionSection-63n8yD2L.js";const r={__name:"DeleteUserForm",setup:r=>(s({password:""}),(s,r)=>(a(),o(e,null,{content:t(()=>[...r[0]||(r[0]=[])]),_:1})))};export{r as default};
