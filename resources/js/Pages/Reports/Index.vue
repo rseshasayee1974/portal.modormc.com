@@ -99,7 +99,6 @@ import {
 } from '@heroicons/vue/24/outline';
 
 const props = defineProps({
-    consolidatedAttendance: { type: Boolean, default: true },
     ledgers: Array,
     patrons: Array,
     machines: Array,
@@ -329,17 +328,16 @@ const endDate = ref(props.filters.end_date);
 const isFiltersCollapsed = ref(false);
 const loading = ref(false);
 const reportData = ref(null);
-const needsAttendanceEmployee = computed(() => reportType.value === 'attendance' && !props.consolidatedAttendance && !selectedEmployeeId.value);
 const needsPatron = computed(() => reportType.value === 'invoice_wise_aging' && !patronId.value);
-const canExecuteReport = computed(() => !needsPatron.value && !needsAttendanceEmployee.value && (reportType.value !== 'ledger' || !!(selectedId.value || patronId.value)));
+const canExecuteReport = computed(() => !needsPatron.value && (reportType.value !== 'ledger' || !!(selectedId.value || patronId.value)));
 
 const defaultRegisterView = (type) => type === 'sales_register' && !hasReportPermission(type, 'view', 'detail') ? 'summary' : 'detail';
 const registerView = ref(['summary', 'detail'].includes(initialSelection.registerView)
     && hasReportPermission(reportType.value, 'view', initialSelection.registerView)
     ? initialSelection.registerView : defaultRegisterView(reportType.value));
-const canExportReport = computed(() => !needsPatron.value && !needsAttendanceEmployee.value && hasReportPermission(reportType.value, 'export', registerView.value));
-const canShareReport = computed(() => !needsPatron.value && !needsAttendanceEmployee.value && hasReportPermission(reportType.value, 'share', registerView.value));
-const canScheduleReport = computed(() => !needsPatron.value && !needsAttendanceEmployee.value && hasReportPermission(reportType.value, 'schedule', registerView.value));
+const canExportReport = computed(() => !needsPatron.value && hasReportPermission(reportType.value, 'export', registerView.value));
+const canShareReport = computed(() => !needsPatron.value && hasReportPermission(reportType.value, 'share', registerView.value));
+const canScheduleReport = computed(() => !needsPatron.value && hasReportPermission(reportType.value, 'schedule', registerView.value));
 const registerExcelFormat = ref('standard');
 const registerExcelFormatOptions = computed(() => [
     { label: 'Standard register', value: 'standard' },
@@ -1640,7 +1638,7 @@ const shareEmail = () => {
                                     <div v-if="['payroll_personnel', 'attendance', 'expense'].includes(reportType)" class="lg:col-span-1">
                                         <span class="text-[11px] font-bold text-slate-500 block mb-1">{{ reportType === 'expense' ? 'Made By (Employee)' : 'Select Employee' }}</span>
                                         <BaseSelect v-model="selectedEmployeeId" :options="employeeOptions"
-                                            optionLabel="name" optionValue="id" :placeholder="needsAttendanceEmployee ? 'Select an employee' : '-- All Employees --'" filter
+                                            optionLabel="name" optionValue="id" placeholder="-- All Employees --" filter
                                             showClear />
                                     </div>
 

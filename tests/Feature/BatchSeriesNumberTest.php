@@ -223,6 +223,19 @@ class BatchSeriesNumberTest extends TestCase
         }
     }
 
+    public function test_batch_quantity_conversion_can_be_disabled_and_enabled(): void
+    {
+        $this->configureSeries([]);
+        $controller = \Mockery::mock(\App\Http\Controllers\CustomSettingController::class)->makePartial()->shouldAllowMockingProtectedMethods();
+        $controller->shouldReceive('authorizeModule')->twice()->with('edit');
+        foreach ([0, 1] as $enabled) {
+            $controller->update(\Illuminate\Http\Request::create('/', 'POST', [
+                'module' => 'batching', 'settings' => ['batch_quantity_from_net_weight' => (string) $enabled],
+            ]));
+            $this->assertSame($enabled, \App\Models\CustomSetting::getForModule(1, 'batching')['batch_quantity_from_net_weight']);
+        }
+    }
+
     public function test_custom_settings_save_preserves_batch_series_on_partial_updates(): void
     {
         $this->configureSeries([]);

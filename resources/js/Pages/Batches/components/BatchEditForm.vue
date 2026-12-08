@@ -159,6 +159,7 @@ const gradeDensity = computed(() => {
     return Number(order.mix_design?.concrete_grade?.density_mt_per_m3 ?? order.density_mt_per_m3 ?? 0);
 });
 const batchSizeFromWeight = computed(() => {
+    if (!canConvertNetWeight.value) return null;
     if (gradeDensity.value <= 0 || Number(form.net_weight) <= 0) return null;
     const size = Number((Number(form.net_weight) / gradeDensity.value).toFixed(2));
     return Number.isFinite(size) && size >= 0.01 && size < 10000000 ? size : null;
@@ -186,6 +187,10 @@ const runSizes = computed(() => {
 const numberOfRuns = computed(() => Math.max(runSizes.value.length, storedRunCount(props.batch)));
 
 const customSettings = page.props.custom_settings as any;
+const canConvertNetWeight = computed(() => {
+    const setting = (page.props.custom_settings as any)?.batching?.batch_quantity_from_net_weight;
+    return [true, 1, '1', 'true'].includes(setting ?? true);
+});
 const actualConsumptionVariation = computed(() => {
     const configured = customSettings?.batching?.actual_consumption_variation
         ?? customSettings?.batching?.actual_variation_limit;
@@ -1454,7 +1459,7 @@ console.log('test');
                                     <BaseInputNumber v-model="form.batch_size" label="Batch Quantity (mÂ³)"
                                         :minFractionDigits="2" :maxFractionDigits="2" :min="0.01" :disabled="isLocked"
                                         :error="form.errors.batch_size" />
-                                    <div v-if="!isLocked" class="mt-1 space-y-1">
+                                    <div v-if="!isLocked && canConvertNetWeight" class="mt-1 space-y-1">
                                         <button type="button" :disabled="batchSizeFromWeight === null"
                                             class="text-xs font-semibold text-indigo-700 disabled:text-slate-400"
                                             @click="applyBatchSizeFromWeight">Use net weight<span v-if="batchSizeFromWeight !== null"> ({{ batchSizeFromWeight }} m³)</span></button>

@@ -278,6 +278,7 @@ class BatchController extends Controller
             'custom_settings' => ['batching' => \Illuminate\Support\Arr::only($batchingSettings, [
                 'new_weight', 'newweight', 'camera', 'camera_url', 'camera_url_1', 'camera_url_2',
                 'manual_weight', 'weight_mandatory', 'default_transport', 'hide_batch_form',
+                'batch_quantity_from_net_weight',
                 'actual_consumption_variation', 'actual_variation_limit', 'sheet_upload', 'target_to_actual',
                 'invoice_quantity_basis', 'show_delivered_qty', 'dispatch_discount_tax_mode',
             ])],

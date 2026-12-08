@@ -101,7 +101,6 @@ class ReportController extends Controller
           ]);
 
         return Inertia::render('Reports/Index', [
-            'consolidatedAttendance' => \App\Models\CustomSetting::consolidatedAttendanceEnabled($plantId),
             'inwardProducts' => \App\Models\Product::where('plant_id', $plantId)->orderBy('title')->get(['id', 'title']),
             'ledgers'          => $ledgers,
             'patrons'          => $patrons,
@@ -140,8 +139,7 @@ class ReportController extends Controller
                 ->where('plant_id', session('active_plant_id'))->whereNull('deleted_at')],
         ]);
         if ($type === 'attendance') $request->validate([
-            'employee_id' => [Rule::requiredIf(fn () => !$request->filled('personnel_id')
-                && !\App\Models\CustomSetting::consolidatedAttendanceEnabled(session('active_plant_id'))), 'nullable', 'integer', 'min:1'],
+            'employee_id' => 'nullable|integer|min:1',
             'attendance_status' => ['nullable', \Illuminate\Validation\Rule::in(\App\Services\Reports\AttendanceReportService::STATUSES)],
             'start_date' => 'nullable|date', 'end_date' => 'nullable|date|after_or_equal:start_date',
         ]);

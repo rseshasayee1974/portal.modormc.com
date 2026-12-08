@@ -8,7 +8,6 @@ Created: 2026-10-27 15:37:34 Asia/Calcutta (UTC+05:30)
 namespace App\Services\Reports;
 
 use App\Models\Attendance;
-use App\Models\CustomSetting;
 use App\Models\Plant;
 use App\Services\PdfLogo;
 use App\Services\PlantContextService;
@@ -32,13 +31,11 @@ class AttendanceReportService implements ReportServiceInterface
 
     public function generate(array $params): array
     {
-        $plant = $this->ctx->requirePlantId();
-        $consolidated = CustomSetting::consolidatedAttendanceEnabled($plant);
         $filters = Validator::make($params, [
             'start' => 'nullable|date', 'end' => 'nullable|date|after_or_equal:start',
-            'employee_id' => [Rule::requiredIf(!$consolidated), 'nullable', 'integer', 'min:1'],
-            'attendance_status' => ['nullable', Rule::in(self::STATUSES)],
-        ], ['employee_id.required' => 'Select an employee for the daily attendance report.'])->validate();
+            'employee_id' => 'nullable|integer|min:1', 'attendance_status' => ['nullable', Rule::in(self::STATUSES)],
+        ])->validate();
+        $plant = $this->ctx->requirePlantId();
         $reportPlant = Plant::find($plant);
         $logo = PdfLogo::dataUri($reportPlant?->logo_path) ?? PdfLogo::dataUri($reportPlant?->entity?->logo_file)
             ?? 'data:image/png;base64,'.base64_encode(file_get_contents(public_path('assets/modormc_logo_v1.png')));
@@ -80,10 +77,10 @@ class AttendanceReportService implements ReportServiceInterface
         return [
             'report_title' => 'Employee Attendance Report',
             ...$branding,
-            'period_summary' => $consolidated ? [
+            'period_summary' => [
                 'columns' => $summaryColumns,
                 'values' => ['recorded_days' => $rows->count()] + $counts + $totals,
-            ] : null,
+            ],
             'transactions' => $rows, 'columns' => self::COLUMNS, 'total_records' => $rows->count(),
             'total_employees' => $records->pluck('personnel_id')->unique()->count(),
             'status_counts' => $counts, 'totals' => $totals,

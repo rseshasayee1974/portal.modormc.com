@@ -254,8 +254,6 @@ class MobileAttendanceTest extends TestCase
 
     public function test_consolidated_attendance_counts_filtered_days_per_employee(): void
     {
-        (require database_path('migrations/2026_04_20_152600_create_custom_settings_table.php'))->up();
-        Schema::table('mm_custom_settings', fn (Blueprint $table) => $table->softDeletes());
         $this->withSession(['active_plant_id' => 1]);
         Schema::table('mm_personnels', fn (Blueprint $table) => $table->string('employment_type')->default('permanent'));
         foreach ([[1, '2026-10-20', 'present', 8], [1, '2026-10-21', 'half_day', 4.5],
@@ -306,14 +304,6 @@ class MobileAttendanceTest extends TestCase
         $filtered = $service->generate($params + ['attendance_status' => 'present', 'employee_id' => 1]);
         $this->assertSame(1, $filtered['total_records']);
         $this->assertSame(8.0, $filtered['totals']['worked_hours']);
-        DB::table('mm_custom_settings')->insert([
-            'plant_id' => 1, 'module_name' => 'batching', 'settings' => json_encode(['consolidated_attendance' => 0]),
-        ]);
-        $daily = $service->generate($params + ['employee_id' => 1]);
-        $this->assertNull($daily['period_summary']);
-        $this->assertCount(2, $daily['transactions']);
-        $this->expectException(\Illuminate\Validation\ValidationException::class);
-        $service->generate($params);
     }
 
     private function at(string $time): void

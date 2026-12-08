@@ -73,11 +73,6 @@ class CustomSetting extends Model
             ? 'delivered_qty' : 'batch_size';
     }
 
-    public static function consolidatedAttendanceEnabled($plantId): bool
-    {
-        return filter_var(self::getForModule($plantId, 'batching')['consolidated_attendance'] ?? true, FILTER_VALIDATE_BOOLEAN);
-    }
-
     /**
      * Maximum absolute variation allowed for generated actual consumption totals.
      */
