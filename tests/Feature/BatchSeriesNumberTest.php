@@ -227,13 +227,35 @@ class BatchSeriesNumberTest extends TestCase
     {
         $this->configureSeries([]);
         $controller = \Mockery::mock(\App\Http\Controllers\CustomSettingController::class)->makePartial()->shouldAllowMockingProtectedMethods();
-        $controller->shouldReceive('authorizeModule')->twice()->with('edit');
+        $controller->shouldReceive('authorizeModule')->times(5)->with('edit');
+        $assignment = ['module' => 'batching', 'assign_batch_conversion_for_plant' => 1,
+            'settings' => ['batch_quantity_from_net_weight' => 0]];
+        try {
+            $controller->update(\Illuminate\Http\Request::create('/', 'POST', $assignment));
+            $this->fail('Assignment requires a superadmin.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $error) {
+            $this->assertSame(403, $error->getStatusCode());
+        }
+        $request = \Illuminate\Http\Request::create('/', 'POST', $assignment);
+        $admin = new \App\Models\User();
+        $admin->setRelation('roles', collect([new \App\Models\Role(['code' => 'SUPER_ADMIN'])]));
+        $request->setUserResolver(fn () => $admin);
+        $controller->update($request);
+        $this->assertSame(1, \App\Models\CustomSetting::getForModule(1, 'batching')['batch_quantity_from_net_weight_assigned']);
         foreach ([0, 1] as $enabled) {
             $controller->update(\Illuminate\Http\Request::create('/', 'POST', [
                 'module' => 'batching', 'settings' => ['batch_quantity_from_net_weight' => (string) $enabled],
             ]));
             $this->assertSame($enabled, \App\Models\CustomSetting::getForModule(1, 'batching')['batch_quantity_from_net_weight']);
         }
+        session(['active_plant_id' => 2]);
+        $controller->update(\Illuminate\Http\Request::create('/', 'POST', [
+            'module' => 'batching', 'settings' => ['camera' => 1, 'batch_quantity_from_net_weight' => 1,
+                'batch_quantity_from_net_weight_assigned' => 1],
+        ]));
+        $settings = \App\Models\CustomSetting::getForModule(2, 'batching');
+        $this->assertArrayNotHasKey('batch_quantity_from_net_weight_assigned', $settings);
+        $this->assertArrayNotHasKey('batch_quantity_from_net_weight', $settings);
     }
 
     public function test_custom_settings_save_preserves_batch_series_on_partial_updates(): void

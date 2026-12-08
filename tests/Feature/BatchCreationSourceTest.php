@@ -51,9 +51,14 @@ class BatchCreationSourceTest extends TestCase
         $request->headers->add(['X-Inertia' => 'true', 'X-Inertia-Partial-Component' => 'Batches/Index',
             'X-Inertia-Partial-Data' => 'batchCreationSource,batchingSchedules,custom_settings,batchingSettings']);
         foreach (['sales_order', 'batch_schedule', 'both'] as $mode) {
-            $this->mode($mode, ['weight_mandatory' => 0, 'invoice_quantity_basis' => 'delivered_qty']);
+            $this->mode($mode, [
+                'weight_mandatory' => 0, 'invoice_quantity_basis' => 'delivered_qty',
+                'batch_quantity_from_net_weight' => 1, 'batch_quantity_from_net_weight_assigned' => $mode === 'both',
+            ]);
             $props = $controller->index()->toResponse($request)->getData(true)['props'];
-            $this->assertSame(['weight_mandatory' => 0, 'invoice_quantity_basis' => 'delivered_qty'], $props['custom_settings']['batching']);
+            $expected = ['weight_mandatory' => 0, 'invoice_quantity_basis' => 'delivered_qty'];
+            if ($mode === 'both') $expected['batch_quantity_from_net_weight'] = 1;
+            $this->assertEquals($expected, $props['custom_settings']['batching']);
             $this->assertArrayNotHasKey('batchingSettings', $props);
             $this->assertSame($mode, $props['batchCreationSource']);
             $this->assertArrayNotHasKey('products', $props);
@@ -74,6 +79,33 @@ class BatchCreationSourceTest extends TestCase
         $request->setUserResolver(fn () => null);
         $request->validateResolved();
         return $request->validated();
+    }
+
+    public function test_batch_order_options_load_before_and_after_grade_density_migration(): void
+    {
+        DB::statement('CREATE TABLE mm_dispatches (id INTEGER, plant_id INTEGER, sales_order_id INTEGER, concrete_pump TEXT, truck_id INTEGER, driver_id INTEGER, transport_id INTEGER, sales_executive_id INTEGER, empty_weight_truck REAL, loaded_weight_truck REAL, net_weight REAL, deleted_at TEXT)');
+        DB::statement('CREATE TABLE mm_patrons (id INTEGER, legal_name TEXT)');
+        DB::statement('CREATE TABLE mm_sites (id INTEGER, name TEXT)');
+        DB::statement('CREATE TABLE mm_mix_designs (id INTEGER, design_name TEXT, concrete_grade_id INTEGER)');
+        DB::statement('CREATE TABLE mm_concrete_grades (id INTEGER, deleted_at TEXT)');
+        foreach (['customer_id', 'site_id', 'mix_design_id', 'prefix', 'order_no', 'concrete_pump', 'sales_executive_id'] as $column) {
+            DB::statement("ALTER TABLE mm_sales_orders ADD $column TEXT");
+        }
+        DB::connection()->getPdo()->sqliteCreateFunction('CONCAT', fn (...$parts) => implode('', $parts));
+        DB::table('mm_concrete_grades')->insert(['id' => 1]);
+        DB::table('mm_mix_designs')->insert(['id' => 1, 'concrete_grade_id' => 1]);
+        DB::table('mm_sales_orders')->where('id', 1)->update(['mix_design_id' => 1, 'status' => 2]);
+        $controller = new class extends \App\Http\Controllers\BatchController {
+            protected function authorizeModule(string $action, ?string $module = null): void {}
+        };
+        $request = \Illuminate\Http\Request::create('/orders/batches');
+        $request->headers->add(['X-Inertia' => 'true', 'X-Inertia-Partial-Component' => 'Batches/Index',
+            'X-Inertia-Partial-Data' => 'salesOrders']);
+        $orders = fn () => $controller->index()->toResponse($request)->getData(true)['props']['salesOrders'];
+        $this->assertNull($orders()[0]['density_mt_per_m3']);
+        (require database_path('migrations/2026_12_08_141000_add_density_to_concrete_grades.php'))->up();
+        DB::table('mm_concrete_grades')->update(['density_mt_per_m3' => 2.4]);
+        $this->assertEquals(2.4, $orders()[0]['density_mt_per_m3']);
     }
 
     private function assertInvalid(array $data, string $field): void

@@ -20,6 +20,7 @@ use App\Models\ConcreteBatchingSchedule;
 use App\Support\BatchNumberAccess;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -241,6 +242,9 @@ class BatchController extends Controller
         }, request()->boolean('refresh'));
 
         $batchingSettings = CustomSetting::getForModule($activePlantId, 'batching');
+        if (empty($batchingSettings['batch_quantity_from_net_weight_assigned'])) {
+            unset($batchingSettings['batch_quantity_from_net_weight']);
+        }
         $batchCreationSource = CustomSetting::batchCreationSource($activePlantId, $batchingSettings);
         $seriesSettings = CustomSetting::batchSeriesSettings($activePlantId, $batchingSettings);
         $numbers = null;
@@ -310,6 +314,13 @@ class BatchController extends Controller
                 ]);
     }
 
+    private function gradeDensityColumn(): \Illuminate\Database\Query\Expression|string
+    {
+        return Schema::hasColumn('mm_concrete_grades', 'density_mt_per_m3')
+            ? 'cg.density_mt_per_m3'
+            : DB::raw('NULL as density_mt_per_m3');
+    }
+
     private function batchSalesOrderOptions(int $activePlantId, array $batchingSettings)
     {
         $autoCarryPump = !empty($batchingSettings['auto_carry_pump']);
@@ -351,7 +362,7 @@ class BatchController extends Controller
                 })
                 ->select([
                     'so.id',
-                    'cg.density_mt_per_m3',
+                    $this->gradeDensityColumn(),
                     DB::raw("CONCAT(so.prefix, so.order_no) as full_number"),
                     'so.produced_qty',
                     'p.legal_name as customer_name',
@@ -832,7 +843,7 @@ class BatchController extends Controller
                 'm.design_code as mix_design_code',
                 'cg.id as concrete_grade_id',
                 'cg.name as concrete_grade_name',
-                'cg.density_mt_per_m3',
+                $this->gradeDensityColumn(),
             ])
             ->first();
 

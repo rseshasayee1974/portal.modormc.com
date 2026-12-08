@@ -34,6 +34,7 @@ class CustomSettingController extends Controller
         $plant = \App\Models\Plant::find($plantId);
 
         return Inertia::render('Settings/CustomSetting', [
+            'canAssignBatchConversion' => (bool) request()->user()?->isSystemAdmin(),
             'batchingSettings' => $numberingSettings,
             'batchSheetLogoUrl' => !empty($batchingSettings?->settings['batch_sheet_logo_path'])
                 ? \Illuminate\Support\Facades\Storage::disk('public')->url($batchingSettings->settings['batch_sheet_logo_path']) : null,
@@ -80,6 +81,7 @@ class CustomSettingController extends Controller
         $module = strtolower(trim((string) $request->input('module', 'batching')));
         $request->validate([
             'settings' => ['required', 'array'],
+            'assign_batch_conversion_for_plant' => ['sometimes', 'integer', 'in:'.$plantId],
             'settings.invoice_show_batch_no' => ['sometimes', 'boolean'],
             'settings.invoice_show_site_ref' => ['sometimes', 'boolean'],
             'settings.invoice_show_customer_po_no' => ['sometimes', 'boolean'],
@@ -116,6 +118,7 @@ class CustomSettingController extends Controller
             'remove_batch_sheet_logo' => ['sometimes', 'boolean'],
         ]);
         $settings = $request->input('settings', []);
+        unset($settings['batch_quantity_from_net_weight_assigned']);
         if (array_key_exists('payment_number_padding', $settings)) {
             $settings['payment_number_padding'] = (int) $settings['payment_number_padding'];
         }
@@ -158,6 +161,13 @@ class CustomSettingController extends Controller
             ->first();
 
         if ($module === 'batching') {
+            if ($request->has('assign_batch_conversion_for_plant')) {
+                abort_unless($request->user()?->isSystemAdmin(), 403);
+                $settings['batch_quantity_from_net_weight_assigned'] = 1;
+                $settings['batch_quantity_from_net_weight'] ??= 0;
+            } elseif (empty($customSetting?->settings['batch_quantity_from_net_weight_assigned'])) {
+                unset($settings['batch_quantity_from_net_weight']);
+            }
             foreach (['invoice', 'billing'] as $numberModule) {
                 $existingNumberSettings = array_replace($customSetting?->settings ?? [], CustomSetting::getForModule($plantId, $numberModule));
                 foreach (['format', 'padding', 'start'] as $part) {

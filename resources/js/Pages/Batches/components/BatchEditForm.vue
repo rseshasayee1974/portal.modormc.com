@@ -158,10 +158,18 @@ const gradeDensity = computed(() => {
     if (!order || Number(order.id) !== Number(form.sales_order_id)) return 0;
     return Number(order.mix_design?.concrete_grade?.density_mt_per_m3 ?? order.density_mt_per_m3 ?? 0);
 });
+const enteredConversionWeight = ref<number | null>();
+const conversionWeight = computed({
+    get: () => enteredConversionWeight.value === undefined ? form.net_weight : enteredConversionWeight.value,
+    set: (value: number | null) => { enteredConversionWeight.value = value; },
+});
+watch(() => [props.batch?.id, form.sales_order_id, form.net_weight], () => {
+    enteredConversionWeight.value = undefined;
+});
 const batchSizeFromWeight = computed(() => {
     if (!canConvertNetWeight.value) return null;
-    if (gradeDensity.value <= 0 || Number(form.net_weight) <= 0) return null;
-    const size = Number((Number(form.net_weight) / gradeDensity.value).toFixed(2));
+    if (gradeDensity.value <= 0 || Number(conversionWeight.value) <= 0) return null;
+    const size = Number((Number(conversionWeight.value) / gradeDensity.value).toFixed(2));
     return Number.isFinite(size) && size >= 0.01 && size < 10000000 ? size : null;
 });
 
@@ -189,7 +197,7 @@ const numberOfRuns = computed(() => Math.max(runSizes.value.length, storedRunCou
 const customSettings = page.props.custom_settings as any;
 const canConvertNetWeight = computed(() => {
     const setting = (page.props.custom_settings as any)?.batching?.batch_quantity_from_net_weight;
-    return [true, 1, '1', 'true'].includes(setting ?? true);
+    return [true, 1, '1', 'true'].includes(setting);
 });
 const actualConsumptionVariation = computed(() => {
     const configured = customSettings?.batching?.actual_consumption_variation
@@ -1456,10 +1464,12 @@ console.log('test');
                                         :error="form.errors.sales_executive_id" :disabled="isLocked" />
                                 </div>
                                 <div>
-                                    <BaseInputNumber v-model="form.batch_size" label="Batch Quantity (mÂ³)"
+                                    <BaseInputNumber v-model="form.batch_size" label="Batch Quantity (m³)"
                                         :minFractionDigits="2" :maxFractionDigits="2" :min="0.01" :disabled="isLocked"
                                         :error="form.errors.batch_size" />
                                     <div v-if="!isLocked && canConvertNetWeight" class="mt-1 space-y-1">
+                                        <BaseInputNumber v-model="conversionWeight" label="Net weight for conversion (MT)"
+                                            :min="0" :minFractionDigits="0" :maxFractionDigits="3" />
                                         <button type="button" :disabled="batchSizeFromWeight === null"
                                             class="text-xs font-semibold text-indigo-700 disabled:text-slate-400"
                                             @click="applyBatchSizeFromWeight">Use net weight<span v-if="batchSizeFromWeight !== null"> ({{ batchSizeFromWeight }} m³)</span></button>

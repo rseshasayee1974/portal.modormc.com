@@ -21,6 +21,7 @@ const props = defineProps<{
     customSettings: any[];
     plantId: number;
     plantName: string;
+    canAssignBatchConversion: boolean;
     batchSheetLogoUrl?: string | null;
     batchSheetDrivers?: { label: string; value: string }[];
 }>();
@@ -55,7 +56,7 @@ const savedSettings = () => ({
                   ? Number(props.batchingSettings?.newweight)
                   : 1,
         manual_weight: settingEnabled(props.batchingSettings?.manual_weight),
-        batch_quantity_from_net_weight: settingEnabled(props.batchingSettings?.batch_quantity_from_net_weight, true),
+        batch_quantity_from_net_weight: settingEnabled(props.batchingSettings?.batch_quantity_from_net_weight),
         weight_mandatory:
             props.batchingSettings?.weight_mandatory !== undefined
                 ? props.batchingSettings?.weight_mandatory == 1 ||
@@ -159,7 +160,12 @@ const form = useForm({
     settings: savedSettings(),
 });
 
+const pendingConversionPlant = ref<number | null>(null);
+const conversionAssigned = computed(() => settingEnabled(props.batchingSettings?.batch_quantity_from_net_weight_assigned)
+    || pendingConversionPlant.value === props.plantId);
+
 watch(() => [props.plantId, props.batchingSettings], () => {
+    pendingConversionPlant.value = null;
     form.settings = savedSettings();
     form.defaults('settings', savedSettings());
 });
@@ -253,6 +259,12 @@ const selectBatchSheetLogo = (event: Event) => {
 
 // ─── Custom Parameters ────────────────────────────────────────────────────────
 const showParamDialog = ref(false);
+const parameterModuleKey = (name: string) => name === "invoices" ? "invoice" : name;
+const moduleLabel = (name: string) => parameterModuleKey(name).replace(/[_-]+/g, " ").replace(/\b\w/g, letter => letter.toUpperCase());
+const parameterModules = computed(() => {
+    const names = props.customSettings.map(setting => setting.module_name).filter(Boolean).map(parameterModuleKey);
+    return [...new Set<string>(["batching", ...names])].map(value => ({ value, label: moduleLabel(value) }));
+});
 const paramForm = ref({
     module: "batching",
     label: "",
@@ -261,7 +273,12 @@ const paramForm = ref({
 });
 
 const addParameter = () => {
-    if (!paramForm.value.key || !paramForm.value.label) return;
+    if (!paramForm.value.module || !paramForm.value.key || !paramForm.value.label) return;
+    if (paramForm.value.module === 'batching' && paramForm.value.key.trim() === 'batch_quantity_from_net_weight') {
+        if (props.canAssignBatchConversion && !conversionAssigned.value) addBatchConversion();
+        else showParamDialog.value = false;
+        return;
+    }
     form.settings.custom_params.push({
         ...paramForm.value,
         value: paramForm.value.type === "bool" ? false : "",
@@ -270,14 +287,21 @@ const addParameter = () => {
     showParamDialog.value = false;
 };
 
+function addBatchConversion() {
+    pendingConversionPlant.value = props.plantId;
+    form.settings.batch_quantity_from_net_weight = false;
+    showParamDialog.value = false;
+}
+
 const removeParameter = (index: number) => {
     form.settings.custom_params.splice(index, 1);
 };
 
 // ─── Submit ───────────────────────────────────────────────────────────────────
 const submit = () => {
+    const { batch_quantity_from_net_weight, ...settings } = form.settings;
     const payload = {
-        ...form.settings,
+        ...settings,
         so_number_padding: form.settings.so_number_padding ?? 4,
         invoice_show_batch_no: form.settings.invoice_show_batch_no ? 1 : 0,
         show_delivered_qty: form.settings.show_delivered_qty ? 1 : 0,
@@ -289,7 +313,7 @@ const submit = () => {
         newweight: Number(form.settings.new_weight ?? 1),
         manual_weight: form.settings.manual_weight ? 1 : 0,
         weight_mandatory: form.settings.weight_mandatory ? 1 : 0,
-        batch_quantity_from_net_weight: form.settings.batch_quantity_from_net_weight ? 1 : 0,
+        ...(conversionAssigned.value ? { batch_quantity_from_net_weight: Number(batch_quantity_from_net_weight) } : {}),
         with_inventory: form.settings.with_inventory ? 1 : 0,
         camera: form.settings.camera ? 1 : 0,
         sheet_upload: form.settings.sheet_upload ? 1 : 0,
@@ -312,7 +336,10 @@ const submit = () => {
         ),
     };
 
-    form.transform((data) => ({ ...data, settings: payload })).post(
+    form.transform((data) => ({
+        ...data, settings: payload,
+        ...(pendingConversionPlant.value === props.plantId ? { assign_batch_conversion_for_plant: props.plantId } : {}),
+    })).post(
         route("settings.customsetting.update"),
         {
             preserveScroll: true,
@@ -376,7 +403,7 @@ const submit = () => {
 
                     <div class="flex items-center gap-2 self-end sm:self-auto">
                         <Button
-                            v-if="isSassOwner"
+                            v-if="isSassOwner || (canAssignBatchConversion && !conversionAssigned)"
                             icon="pi pi-plus"
                             label="Add Parameter"
                             size="small"
@@ -433,7 +460,7 @@ const submit = () => {
                             <div
                                 class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5 p-5"
                             >
-                                <div class="setting-field min-w-0 flex flex-col gap-3">
+                                <div v-if="conversionAssigned" class="setting-field min-w-0 flex flex-col gap-3">
                                     <label for="batch-quantity-from-weight" class="text-sm font-bold">Enable batch quantity from net weight</label>
                                     <InputSwitch inputId="batch-quantity-from-weight" v-model="form.settings.batch_quantity_from_net_weight" />
                                     <p class="text-xs text-slate-600">Show “Use net weight” in Batch Edit to calculate m³ using the concrete grade density.</p>
@@ -2126,6 +2153,7 @@ const submit = () => {
                                 <div
                                     v-for="(p, index) in form.settings
                                         .custom_params"
+                                    v-show="p.key !== 'batch_quantity_from_net_weight' || (p.module && p.module !== 'batching')"
                                     :key="index"
                                     class="setting-field min-w-0 col-span-1 lg:col-span-1 flex flex-col gap-3"
                                 >
@@ -2140,6 +2168,7 @@ const submit = () => {
                                             class="text-[10px] bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded border border-slate-200/60 font-mono"
                                             >{{ p.key }}</code
                                         >
+                                        <span class="text-xs text-slate-500">{{ moduleLabel(p.module || "batching") }}</span>
                                     </div>
                                     <div
                                         class="min-w-0 w-full flex items-center gap-3"
@@ -2207,7 +2236,14 @@ const submit = () => {
             :style="{ width: '380px' }"
             modal
         >
-            <div class="space-y-3 py-2">
+            <Button v-if="canAssignBatchConversion && !conversionAssigned" type="button"
+                label="Add batch quantity from net weight" outlined @click="addBatchConversion" />
+            <div v-if="isSassOwner" class="space-y-3 py-2">
+                <div class="space-y-1">
+                    <label for="parameter-module" class="text-xs font-bold text-slate-600">Module</label>
+                    <Dropdown inputId="parameter-module" v-model="paramForm.module" :options="parameterModules"
+                        optionLabel="label" optionValue="value" placeholder="Select module" class="w-full text-xs" />
+                </div>
                 <div class="space-y-1">
                     <label class="text-xs font-bold text-slate-600"
                         >Label</label
@@ -2251,9 +2287,11 @@ const submit = () => {
                     @click="showParamDialog = false"
                 />
                 <Button
+                    v-if="isSassOwner"
                     label="Add"
                     icon="pi pi-plus"
                     size="small"
+                    :disabled="!paramForm.module || !paramForm.key || !paramForm.label"
                     @click="addParameter"
                 />
             </template>

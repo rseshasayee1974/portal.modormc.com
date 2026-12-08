@@ -1220,7 +1220,6 @@ class PlantInitializationService
                     'newweight' => 1,
                     'manual_weight' => 1,
                     'weight_mandatory' => 1,
-                    'batch_quantity_from_net_weight' => 1,
                     'camera' => 1,
                     'camera_url' => "",
                     'camera_url_1' => "",
