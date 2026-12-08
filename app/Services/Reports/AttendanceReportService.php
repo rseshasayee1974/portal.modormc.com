@@ -8,6 +8,9 @@ Created: 2026-10-27 15:37:34 Asia/Calcutta (UTC+05:30)
 namespace App\Services\Reports;
 
 use App\Models\Attendance;
+use App\Models\CustomSetting;
+use App\Models\Plant;
+use App\Services\PdfLogo;
 use App\Services\PlantContextService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -29,12 +32,21 @@ class AttendanceReportService implements ReportServiceInterface
 
     public function generate(array $params): array
     {
-        $filters = Validator::make($params, [
-            'attendance_view' => 'nullable|in:daily,consolidated',
-            'start' => 'nullable|date', 'end' => 'nullable|date|after_or_equal:start',
-            'employee_id' => 'nullable|integer|min:1', 'attendance_status' => ['nullable', Rule::in(self::STATUSES)],
-        ])->validate();
         $plant = $this->ctx->requirePlantId();
+        $consolidated = CustomSetting::consolidatedAttendanceEnabled($plant);
+        $filters = Validator::make($params, [
+            'start' => 'nullable|date', 'end' => 'nullable|date|after_or_equal:start',
+            'employee_id' => [Rule::requiredIf(!$consolidated), 'nullable', 'integer', 'min:1'],
+            'attendance_status' => ['nullable', Rule::in(self::STATUSES)],
+        ], ['employee_id.required' => 'Select an employee for the daily attendance report.'])->validate();
+        $reportPlant = Plant::find($plant);
+        $logo = PdfLogo::dataUri($reportPlant?->logo_path) ?? PdfLogo::dataUri($reportPlant?->entity?->logo_file)
+            ?? 'data:image/png;base64,'.base64_encode(file_get_contents(public_path('assets/modormc_logo_v1.png')));
+        $generatedAt = now(Attendance::TIMEZONE)->format('d M Y, h:i A T');
+        $branding = [
+            'logo' => $logo,
+            'footer' => 'Powered by '.($reportPlant?->name ?: 'ModoRMC').' | Generated on '.$generatedAt,
+        ];
         $query = Attendance::withoutGlobalScope('plant_id')->where('plant_id', $plant)
             ->whereHas('personnel', fn ($q) => $q->withoutGlobalScope('plant_id')
                 ->where(fn ($scope) => $scope->where('plant_id', $plant)->orWhereNull('plant_id'))
@@ -44,8 +56,8 @@ class AttendanceReportService implements ReportServiceInterface
         if (!empty($filters['end'])) $query->whereDate('attendance_date', '<=', Carbon::parse($filters['end'])->toDateString());
         if (!empty($filters['employee_id'])) $query->where('personnel_id', $filters['employee_id']);
         if (!empty($filters['attendance_status'])) $query->where('status', $filters['attendance_status']);
-        if (($filters['attendance_view'] ?? 'daily') === 'consolidated') {
-            return $this->consolidated($query);
+        if (empty($filters['employee_id'])) {
+            return $branding + $this->consolidated($query);
         }
         $records = $query->orderBy('attendance_date')->orderBy('personnel_id')->orderBy('id')->get();
         $rows = $records->map(fn ($record) => [
@@ -59,14 +71,22 @@ class AttendanceReportService implements ReportServiceInterface
             'worked_hours' => (float) ($record->worked_hours ?? 0), 'overtime_hours' => (float) ($record->overtime_hours ?? 0),
             'late_hours' => (float) ($record->late_hours ?? 0), 'source' => $record->source ?? '—', 'notes' => $record->notes ?? '',
         ])->values();
+        $counts = array_replace(array_fill_keys(self::STATUSES, 0), $records->countBy('status')->all());
+        $totals = [];
+        foreach (['worked_hours', 'overtime_hours', 'late_hours'] as $field) {
+            $totals[$field] = round($rows->sum($field), 2);
+        }
+        $summaryColumns = ['recorded_days' => 'Recorded Days'] + $this->statusColumns() + array_intersect_key(self::COLUMNS, $totals);
         return [
+            'report_title' => 'Employee Attendance Report',
+            ...$branding,
+            'period_summary' => $consolidated ? [
+                'columns' => $summaryColumns,
+                'values' => ['recorded_days' => $rows->count()] + $counts + $totals,
+            ] : null,
             'transactions' => $rows, 'columns' => self::COLUMNS, 'total_records' => $rows->count(),
             'total_employees' => $records->pluck('personnel_id')->unique()->count(),
-            'status_counts' => array_replace(array_fill_keys(self::STATUSES, 0), $records->countBy('status')->all()),
-            'totals' => [
-                'worked_hours' => round($rows->sum('worked_hours'), 2),
-                'overtime_hours' => round($rows->sum('overtime_hours'), 2), 'late_hours' => round($rows->sum('late_hours'), 2),
-            ],
+            'status_counts' => $counts, 'totals' => $totals,
         ];
     }
 
@@ -75,8 +95,8 @@ class AttendanceReportService implements ReportServiceInterface
         $columns = array_intersect_key(self::COLUMNS, array_flip(['employee_code', 'employee_name', 'department']));
         $columns['recorded_days'] = 'Recorded Days';
         $query->select('personnel_id')->selectRaw('COUNT(*) AS recorded_days');
+        $columns += $this->statusColumns();
         foreach (self::STATUSES as $status) {
-            $columns[$status] = ucwords(str_replace('_', ' ', $status));
             $query->selectRaw("SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS {$status}_days", [$status]);
         }
         $hours = ['worked_hours', 'overtime_hours', 'late_hours'];
@@ -118,8 +138,13 @@ class AttendanceReportService implements ReportServiceInterface
         ];
     }
 
+    private function statusColumns(): array
+    {
+        return array_combine(self::STATUSES, array_map(fn ($status) => ucwords(str_replace('_', ' ', $status)), self::STATUSES));
+    }
+
     public function targetName(array $params): string
     {
-        return ($params['attendance_view'] ?? 'daily') === 'consolidated' ? 'Consolidated Attendance Report' : 'Attendance Report';
+        return empty($params['employee_id']) ? 'Consolidated Attendance Report' : 'Employee Attendance Report';
     }
 }

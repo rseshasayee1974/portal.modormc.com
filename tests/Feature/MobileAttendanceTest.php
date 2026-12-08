@@ -254,6 +254,8 @@ class MobileAttendanceTest extends TestCase
 
     public function test_consolidated_attendance_counts_filtered_days_per_employee(): void
     {
+        (require database_path('migrations/2026_04_20_152600_create_custom_settings_table.php'))->up();
+        Schema::table('mm_custom_settings', fn (Blueprint $table) => $table->softDeletes());
         $this->withSession(['active_plant_id' => 1]);
         Schema::table('mm_personnels', fn (Blueprint $table) => $table->string('employment_type')->default('permanent'));
         foreach ([[1, '2026-10-20', 'present', 8], [1, '2026-10-21', 'half_day', 4.5],
@@ -261,10 +263,12 @@ class MobileAttendanceTest extends TestCase
             DB::table('mm_attendances')->insert([
                 'plant_id' => 1, 'personnel_id' => $employee, 'attendance_date' => $day,
                 'status' => $status, 'worked_hours' => $hours,
+                'check_in' => $hours ? $day.' 09:15:00' : null,
+                'check_out' => $status === 'present' ? $day.' 17:15:00' : null,
             ]);
         }
         $service = app(\App\Services\Reports\AttendanceReportService::class);
-        $params = ['start' => '2026-10-20', 'end' => '2026-10-21', 'attendance_view' => 'consolidated'];
+        $params = ['start' => '2026-10-20', 'end' => '2026-10-21'];
         $result = $service->generate($params);
         $this->assertSame(2, $result['total_employees']);
         $this->assertSame(3, $result['total_records']);
@@ -272,9 +276,44 @@ class MobileAttendanceTest extends TestCase
         $this->assertSame(2, $result['transactions'][0]['recorded_days']);
         $this->assertSame(12.5, $result['transactions'][0]['worked_hours']);
         $this->assertSame(1, $result['transactions'][1]['absent']);
+        $this->assertArrayNotHasKey('check_in', $result['columns']);
+        $this->assertArrayNotHasKey('period_summary', $result);
+        $employee = $service->generate($params + ['employee_id' => 1]);
+        $this->assertSame(['2026-10-20', '2026-10-21'], $employee['transactions']->pluck('date')->all());
+        $this->assertSame('09:15 AM', $employee['transactions'][0]['check_in']);
+        $this->assertSame('05:15 PM', $employee['transactions'][0]['check_out']);
+        $this->assertSame('—', $employee['transactions'][1]['check_out']);
+        $this->assertSame(1, $employee['period_summary']['values']['half_day']);
+        $this->assertSame(12.5, $employee['period_summary']['values']['worked_hours']);
+        foreach ([$employee, $result] as $report) {
+            $individual = isset($report['period_summary']);
+            $sheet = app(\App\Services\Reports\ExcelExportService::class)
+                ->generateExcelReport('attendance', $params['start'], $params['end'], $report)->getActiveSheet();
+            $cells = collect($sheet->toArray())->flatten();
+            $this->assertSame('Powered by Plant | Generated on 21 Oct 2026, 09:00 AM IST', $report['footer']);
+            $this->assertTrue($cells->containsStrict($report['footer']));
+            $this->assertCount(1, $sheet->getDrawingCollection());
+            $this->assertSame($individual, $cells->containsStrict('05:15 PM'));
+            $this->assertSame($individual, $cells->containsStrict('Consolidated attendance'));
+            $html = view('reports.attendance_report', $report + [
+                'reportBrand' => ['logo' => null, 'name' => '', 'address' => '', 'gstin' => ''],
+            ])->render();
+            $this->assertStringContainsString('src="'.$report['logo'].'"', $html);
+            $this->assertStringContainsString($report['footer'], $html);
+            $this->assertSame($individual, str_contains($html, '05:15 PM'));
+            $this->assertSame($individual, str_contains($html, '<h3>Consolidated attendance</h3>'));
+        }
         $filtered = $service->generate($params + ['attendance_status' => 'present', 'employee_id' => 1]);
         $this->assertSame(1, $filtered['total_records']);
         $this->assertSame(8.0, $filtered['totals']['worked_hours']);
+        DB::table('mm_custom_settings')->insert([
+            'plant_id' => 1, 'module_name' => 'batching', 'settings' => json_encode(['consolidated_attendance' => 0]),
+        ]);
+        $daily = $service->generate($params + ['employee_id' => 1]);
+        $this->assertNull($daily['period_summary']);
+        $this->assertCount(2, $daily['transactions']);
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $service->generate($params);
     }
 
     private function at(string $time): void

@@ -87,6 +87,24 @@ class ConcreteGradeMaterialOrderTest extends TestCase
         };
     }
 
+    public function test_grade_density_can_be_set_preserved_and_cleared(): void
+    {
+        $migration = require database_path('migrations/2026_12_08_141000_add_density_to_concrete_grades.php');
+        $migration->up();
+        session(['active_plant_id' => 1]);
+        $payload = $this->payload();
+        EloquentModel::withoutEvents(function () use ($payload) {
+            $this->controller()->store(Request::create('/', 'POST', $payload + ['density_mt_per_m3' => 2.4]));
+            $grade = ConcreteGrade::where('name', 'M30')->firstOrFail();
+            $this->assertSame('2.400', $grade->density_mt_per_m3);
+            $this->controller()->update(Request::create('/', 'PUT', $payload), $grade);
+            $this->assertSame('2.400', $grade->refresh()->density_mt_per_m3);
+            $this->controller()->update(Request::create('/', 'PUT', $payload + ['density_mt_per_m3' => null]), $grade);
+            $this->assertNull($grade->refresh()->density_mt_per_m3);
+        });
+        $migration->down();
+    }
+
     private function payload(): array
     {
         return ['name' => 'M30', 'concrete_code' => 'M30', 'concrete_ratio' => null, 'cement_ratio' => null, 'sand_ratio' => null, 'aggregate_ratio' => null,

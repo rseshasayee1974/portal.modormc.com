@@ -345,8 +345,12 @@ class BatchController extends Controller
                 ->leftJoin('mm_patrons as p', 'p.id', '=', 'so.customer_id')
                 ->leftJoin('mm_sites as s', 's.id', '=', 'so.site_id')
                 ->leftJoin('mm_mix_designs as m', 'm.id', '=', 'so.mix_design_id')
+                ->leftJoin('mm_concrete_grades as cg', function ($join) {
+                    $join->on('cg.id', '=', 'm.concrete_grade_id')->whereNull('cg.deleted_at');
+                })
                 ->select([
                     'so.id',
+                    'cg.density_mt_per_m3',
                     DB::raw("CONCAT(so.prefix, so.order_no) as full_number"),
                     'so.produced_qty',
                     'p.legal_name as customer_name',
@@ -827,6 +831,7 @@ class BatchController extends Controller
                 'm.design_code as mix_design_code',
                 'cg.id as concrete_grade_id',
                 'cg.name as concrete_grade_name',
+                'cg.density_mt_per_m3',
             ])
             ->first();
 
@@ -1308,6 +1313,7 @@ class BatchController extends Controller
                     'concrete_grade' => [
                         'id' => $batchRow->concrete_grade_id,
                         'name' => $batchRow->concrete_grade_name,
+                        'density_mt_per_m3' => $batchRow->density_mt_per_m3,
                     ],
                     'items' => $mixDesignItems,
                 ],

@@ -55,6 +55,7 @@ const savedSettings = () => ({
                   ? Number(props.batchingSettings?.newweight)
                   : 1,
         manual_weight: settingEnabled(props.batchingSettings?.manual_weight),
+        consolidated_attendance: settingEnabled(props.batchingSettings?.consolidated_attendance, true),
         weight_mandatory:
             props.batchingSettings?.weight_mandatory !== undefined
                 ? props.batchingSettings?.weight_mandatory == 1 ||
@@ -288,6 +289,7 @@ const submit = () => {
         newweight: Number(form.settings.new_weight ?? 1),
         manual_weight: form.settings.manual_weight ? 1 : 0,
         weight_mandatory: form.settings.weight_mandatory ? 1 : 0,
+        consolidated_attendance: form.settings.consolidated_attendance ? 1 : 0,
         with_inventory: form.settings.with_inventory ? 1 : 0,
         camera: form.settings.camera ? 1 : 0,
         sheet_upload: form.settings.sheet_upload ? 1 : 0,
@@ -431,6 +433,12 @@ const submit = () => {
                             <div
                                 class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5 p-5"
                             >
+                                <div class="setting-field min-w-0 flex flex-col gap-3">
+                                    <label for="consolidated-attendance" class="text-sm font-bold">Consolidated attendance report</label>
+                                    <InputSwitch inputId="consolidated-attendance" v-model="form.settings.consolidated_attendance" />
+                                    <p class="text-xs text-slate-600">Show days by attendance status and total worked, overtime, and late hours for each employee in the selected period. Turn off for individual daily reports only.</p>
+                                </div>
+
                                 <!-- batch_creation_source -->
                                 <div
                                     class="setting-field min-w-0 col-span-1 lg:col-span-1 flex flex-col gap-3"

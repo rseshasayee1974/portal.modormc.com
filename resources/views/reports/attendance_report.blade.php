@@ -15,12 +15,23 @@ Created: 2026-10-27 15:37:34 Asia/Calcutta (UTC+05:30)
     </style>
 </head>
 <body>
-@include('pdfs.partials._brand_header')
+@php
+    $reportBrand ??= \App\Services\PrintBrandHeader::resolve(get_defined_vars());
+    $reportBrand['logo'] = $logo ?? $reportBrand['logo'];
+@endphp
+@include('pdfs.partials._brand_header', ['reportBrand' => $reportBrand])
 <div class="statement-title-container">
     <h2 class="statement-title">{{ $report_title ?? 'Attendance Report' }}</h2>
     <p class="statement-period">Period: {{ $start ?? '' }} to {{ $end ?? '' }}</p>
 </div>
-{{-- <p>Employees: {{ $total_employees }} | Records: {{ $total_records }} | Recorded attendance only. Times: Asia/Kolkata.</p> --}}
+@isset($period_summary)
+<h3>Consolidated attendance</h3>
+<table class="data-table">
+    <thead><tr>@foreach($period_summary['columns'] as $label)<th>{{ $label }}</th>@endforeach</tr></thead>
+    <tbody><tr>@foreach($period_summary['columns'] as $field => $label)<td>{{ $period_summary['values'][$field] }}</td>@endforeach</tr></tbody>
+</table>
+<h3>Daily attendance</h3>
+@endisset
 <table class="data-table">
     <thead><tr><th>#</th>@foreach($columns as $label)<th>{{ $label }}</th>@endforeach</tr></thead>
     <tbody>
@@ -36,5 +47,6 @@ Created: 2026-10-27 15:37:34 Asia/Calcutta (UTC+05:30)
     <tr class="total-row"><td>Total</td>@foreach($columns as $field => $label)<td class="text-right">{{ isset($totals[$field]) ? number_format($totals[$field], str_ends_with($field, '_hours') ? 2 : 0) : '' }}</td>@endforeach</tr>
     </tbody>
 </table>
+<div style="margin-top:8px; padding:6px; background-color:#f1f5f9; color:#334155; font-size:10px; text-align:center;">{{ $footer }}</div>
 </body>
 </html>

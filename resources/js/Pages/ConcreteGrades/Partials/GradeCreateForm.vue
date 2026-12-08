@@ -25,6 +25,7 @@ const form = useForm({
     name: '',
     concrete_code: '',
     hsn_code: '',
+    density_mt_per_m3: null as number | null,
     concrete_ratio: '',
     cement_ratio: null as number | null,
     sand_ratio: null as number | null,
@@ -212,6 +213,8 @@ const submit = () => {
                             :error="form.errors.name" />
                         <BaseInput v-model="form.hsn_code" label="HSN Code" placeholder="e.g. 38245010"
                             :error="form.errors.hsn_code" />
+                        <BaseInputNumber v-model="form.density_mt_per_m3" label="Density (MT/m³)"
+                            :min="0.001" :max="999.999" :maxFractionDigits="3" :error="form.errors.density_mt_per_m3" />
 
                         <div class="ratio-input-card mt-6">
                             <label

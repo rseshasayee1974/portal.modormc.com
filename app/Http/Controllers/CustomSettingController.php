@@ -107,6 +107,7 @@ class CustomSettingController extends Controller
             'settings.dispatch_discount_tax_mode' => ['sometimes', 'in:before_tax,after_tax'],
             'settings.invoice_quantity_basis' => ['sometimes', 'in:batch_size,delivered_qty'],
             'settings.show_delivered_qty' => ['sometimes', 'boolean'],
+            'settings.consolidated_attendance' => ['sometimes', 'boolean'],
             'settings.moisture_profile' => ['sometimes', 'in:auto,modomines,readings_only'],
             'settings.batch_sheet_driver' => ['sometimes', 'nullable', 'string', \Illuminate\Validation\Rule::in(
                 array_keys(app(\App\Services\BatchSheet\Drivers\PlantDriverRegistry::class)->getDrivers())
@@ -146,7 +147,7 @@ class CustomSettingController extends Controller
         foreach (['manual_weight', 'weight_mandatory', 'with_inventory', 'camera', 'sheet_upload',
             'hide_batch_form', 'target_to_actual', 'auto_carry_pump', 'print_delivery_ingredients',
             'quotation_price_list', 'batch_series_enabled', 'invoice_show_batch_no', 'invoice_show_site_ref',
-            'invoice_show_customer_po_no', 'show_delivered_qty'] as $key) {
+            'invoice_show_customer_po_no', 'show_delivered_qty', 'consolidated_attendance'] as $key) {
             if (array_key_exists($key, $settings)) {
                 $settings[$key] = $request->boolean('settings.' . $key) ? 1 : 0;
             }

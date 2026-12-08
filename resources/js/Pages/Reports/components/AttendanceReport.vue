@@ -25,12 +25,23 @@ const formatCell = (field, value) => field.endsWith('_hours') ? formatDuration(v
 
 <template>
     <div class="space-y-4">
-        <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <img :src="reportData.logo" alt="Report logo" class="h-auto max-h-12 max-w-48 object-contain" />
+        <section v-if="reportData.period_summary">
+            <h3 class="mb-2 font-semibold">Consolidated attendance</h3>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm text-left">
+                    <thead><tr><th v-for="(label, field) in reportData.period_summary.columns" :key="field" class="p-2">{{ label }}</th></tr></thead>
+                    <tbody><tr><td v-for="(_, field) in reportData.period_summary.columns" :key="field" class="p-2 tabular-nums">{{ formatCell(field, reportData.period_summary.values[field]) }}</td></tr></tbody>
+                </table>
+            </div>
+        </section>
+        <div v-else class="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <div v-for="[label, value] in summaries" :key="label" class="rounded border border-slate-200 bg-white p-4">
                 <p class="text-xs text-slate-500">{{ label }}</p>
                 <p class="mt-1 text-lg font-bold text-slate-800">{{ format(value) }}</p>
             </div>
         </div>
+        <h3 v-if="reportData.period_summary" class="font-semibold">Daily attendance</h3>
         <BaseDataTable :value="reportData.transactions || []" dataKey="id" paginator :rows="25" :showSerial="true">
             <Column v-for="[field, label] in columns" :key="field" :field="field" :header="label" sortable>
                 <template #body="{ data }"><span
@@ -41,5 +52,6 @@ const formatCell = (field, value) => field.endsWith('_hours') ? formatDuration(v
             </Column>
             <template #empty>No attendance records match the selected filters.</template>
         </BaseDataTable>
+        <footer class="bg-slate-100 px-3 py-2 text-center text-[10px] text-slate-700">{{ reportData.footer }}</footer>
     </div>
 </template>

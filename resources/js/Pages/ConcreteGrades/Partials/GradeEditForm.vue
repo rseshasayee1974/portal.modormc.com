@@ -27,6 +27,7 @@ const form = useForm({
     name: props.grade.name,
     concrete_code: props.grade.concrete_code || '',
     hsn_code: props.grade.hsn_code || '',
+    density_mt_per_m3: props.grade.density_mt_per_m3 == null ? null : Number(props.grade.density_mt_per_m3),
     concrete_ratio: props.grade.concrete_ratio || '',
     cement_ratio: props.grade.cement_ratio,
     sand_ratio: props.grade.sand_ratio,
@@ -187,6 +188,8 @@ const submit = () => {
                 <BaseInput v-model="form.name" label="Grade Name" placeholder="Mix Name" :error="form.errors.name" />
                 <BaseInput v-model="form.hsn_code" label="HSN Code" placeholder="e.g. 38245010"
                     :error="form.errors.hsn_code" />
+                <BaseInputNumber v-model="form.density_mt_per_m3" label="Density (MT/m³)"
+                    :min="0.001" :max="999.999" :maxFractionDigits="3" :error="form.errors.density_mt_per_m3" />
 
                 <div class="ratio-calc-compact">
                     <div class="flex items-center justify-between mb-3">

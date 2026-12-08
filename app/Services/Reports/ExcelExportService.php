@@ -269,7 +269,7 @@ class ExcelExportService
                             }
                         }
 
-                        $sheet->fromArray($formattedRow, null, "A{$currentRow}");
+                        $sheet->fromArray($formattedRow, null, "A{$currentRow}", true);
                         if ($rIdx % 2 === 1) {
                             $sheet->getStyle("A{$currentRow}:{$maxColLetter}{$currentRow}")->applyFromArray([
                                 'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'F8FAFC']]
@@ -337,11 +337,11 @@ class ExcelExportService
         $footerRow     = $currentRow + 2;
         $highestColumn = $sheet->getHighestColumn();
         $sheet->mergeCells("A{$footerRow}:{$highestColumn}{$footerRow}");
-        $sheet->setCellValue("A{$footerRow}", "Powered by ModoRMC ERP - Modern Compliance System");
+        $sheet->setCellValue("A{$footerRow}", $extraSections['footer'] ?? "Powered by ModoRMC ERP - Modern Compliance System");
         $sheet->getStyle("A{$footerRow}")->applyFromArray([
             'font' => [
                 'italic' => true,
-                'size' => 9,
+                'size' => isset($extraSections['footer']) ? 7.5 : 9,
                 'color' => ['rgb' => '475569'],
                 'bold' => true
             ],
@@ -378,7 +378,27 @@ class ExcelExportService
             $rows = collect($data['transactions'] ?? [])->map(fn ($row) => array_map(fn ($field) => $row[$field] ?? '', array_keys($columns)))->all();
             $totals = array_map(fn ($field) => $data['totals'][$field] ?? '', array_keys($columns));
             $totals[0] = 'Total';
-            return $this->export($data['report_title'] ?? 'Attendance Report', ($start ?? '').' to '.($end ?? ''), array_values($columns), $rows, $totals);
+            $sections = ['footer' => $data['footer'] ?? null];
+            if (isset($data['period_summary'])) {
+                $summary = $data['period_summary'];
+                $sections['tables'][] = [
+                    'title' => 'Consolidated attendance',
+                    'headers' => array_values($summary['columns']),
+                    'rows' => [array_map(fn ($field) => $summary['values'][$field], array_keys($summary['columns']))],
+                ];
+            }
+            $workbook = $this->export($data['report_title'] ?? 'Attendance Report', ($start ?? '').' to '.($end ?? ''), array_values($columns), $rows, $totals, $sections);
+            $image = $data['logo'] ?? '';
+            if (preg_match('~^data:image/(png|jpeg|gif|bmp);base64,(.+)$~s', $image, $matches)) {
+                $drawing = \PhpOffice\PhpSpreadsheet\Worksheet\MemoryDrawing::fromString(base64_decode($matches[2]));
+            } else {
+                $drawing = new \PhpOffice\PhpSpreadsheet\Worksheet\Drawing();
+                $drawing->setPath(public_path('assets/modormc_logo_v1.png'));
+            }
+            $sheet = $workbook->getActiveSheet();
+            $sheet->getRowDimension(3)->setRowHeight(36);
+            $drawing->setName('Report logo')->setCoordinates('A3')->setOffsetY(4)->setWidthAndHeight(160, 38)->setWorksheet($sheet);
+            return $workbook;
         }
         $title = strtoupper(str_replace('_', ' ', $type)) . " REPORT";
         $startLabel = $start ? (str_contains($start, ':') ? \Carbon\Carbon::parse($start)->setTimezone(config('app.timezone'))->format('d-m-Y H:i') : \Carbon\Carbon::parse($start)->setTimezone(config('app.timezone'))->format('d-m-Y')) : '';

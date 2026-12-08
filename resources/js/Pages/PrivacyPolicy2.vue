@@ -11,9 +11,6 @@
                         <div
                             class="w-full sm:max-w-4xl mt-6 p-6 bg-white shadow-md overflow-hidden sm:rounded-lg prose">
                             <h3 class="text-center font-bold text-2xl">PRIVACY POLICY</h3>
-                            <p>
-
-
                             <p class="text-fiord-600 font-bold">Last updated October 30, 2023</p>
 
 
@@ -342,7 +339,6 @@
                                 to the personal information we collect from you, change that information, or delete it.
                                 To request to review, update, or delete your personal information, please fill out and
                                 submit a data subject access request.
-                            </p>
                             </p>
                         </div>
                     </div>

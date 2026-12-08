@@ -153,6 +153,23 @@ const selectedSalesOrder = computed(() => {
     return props.salesOrders?.find(wo => Number(wo.id) === Number(form.sales_order_id)) || props.batch?.sales_order;
 });
 
+const gradeDensity = computed(() => {
+    const order = selectedSalesOrder.value;
+    if (!order || Number(order.id) !== Number(form.sales_order_id)) return 0;
+    return Number(order.mix_design?.concrete_grade?.density_mt_per_m3 ?? order.density_mt_per_m3 ?? 0);
+});
+const batchSizeFromWeight = computed(() => {
+    if (gradeDensity.value <= 0 || Number(form.net_weight) <= 0) return null;
+    const size = Number((Number(form.net_weight) / gradeDensity.value).toFixed(2));
+    return Number.isFinite(size) && size >= 0.01 && size < 10000000 ? size : null;
+});
+
+function applyBatchSizeFromWeight() {
+    if (!isLocked.value && batchSizeFromWeight.value !== null) {
+        form.batch_size = batchSizeFromWeight.value;
+    }
+}
+
 const mixerCapacity = computed(() => {
     const capacity = Number(props.batch?.plant?.mixer_capacity);
     return Number.isFinite(capacity) && capacity > 0 ? capacity : 0;
@@ -1437,6 +1454,14 @@ console.log('test');
                                     <BaseInputNumber v-model="form.batch_size" label="Batch Quantity (mÂ³)"
                                         :minFractionDigits="2" :maxFractionDigits="2" :min="0.01" :disabled="isLocked"
                                         :error="form.errors.batch_size" />
+                                    <div v-if="!isLocked" class="mt-1 space-y-1">
+                                        <button type="button" :disabled="batchSizeFromWeight === null"
+                                            class="text-xs font-semibold text-indigo-700 disabled:text-slate-400"
+                                            @click="applyBatchSizeFromWeight">Use net weight<span v-if="batchSizeFromWeight !== null"> ({{ batchSizeFromWeight }} m³)</span></button>
+                                        <p class="text-xs text-slate-500">{{ gradeDensity > 0
+                                            ? 'Grade density: ' + gradeDensity + ' MT/m³'
+                                            : 'Set the density in Concrete Grades to convert net weight.' }}</p>
+                                    </div>
                                 </div>
                                 <div>
                                     <BaseDatePicker label="Empty Time" v-model="form.empty_time" showTime

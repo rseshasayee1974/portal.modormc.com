@@ -101,6 +101,7 @@ class ReportController extends Controller
           ]);
 
         return Inertia::render('Reports/Index', [
+            'consolidatedAttendance' => \App\Models\CustomSetting::consolidatedAttendanceEnabled($plantId),
             'inwardProducts' => \App\Models\Product::where('plant_id', $plantId)->orderBy('title')->get(['id', 'title']),
             'ledgers'          => $ledgers,
             'patrons'          => $patrons,
@@ -139,8 +140,8 @@ class ReportController extends Controller
                 ->where('plant_id', session('active_plant_id'))->whereNull('deleted_at')],
         ]);
         if ($type === 'attendance') $request->validate([
-            'employee_id' => 'nullable|integer|min:1',
-            'attendance_view' => 'nullable|in:daily,consolidated',
+            'employee_id' => [Rule::requiredIf(fn () => !$request->filled('personnel_id')
+                && !\App\Models\CustomSetting::consolidatedAttendanceEnabled(session('active_plant_id'))), 'nullable', 'integer', 'min:1'],
             'attendance_status' => ['nullable', \Illuminate\Validation\Rule::in(\App\Services\Reports\AttendanceReportService::STATUSES)],
             'start_date' => 'nullable|date', 'end_date' => 'nullable|date|after_or_equal:start_date',
         ]);
@@ -209,7 +210,6 @@ class ReportController extends Controller
                 'pump_vehicle_id'     => $request->input('pump_vehicle_id'),
                 'driver_id'           => $request->input('driver_id'),
                 'sales_executive_id'  => $request->input('sales_executive_id'),
-                'attendance_view'     => $request->input('attendance_view'),
                 'attendance_status'   => $request->input('attendance_status'),
                 'employee_id'         => $request->input('employee_id') ?? $request->input('personnel_id'),
                 'expense_type_id'     => $request->input('expense_type_id'),

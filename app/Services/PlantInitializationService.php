@@ -1220,6 +1220,7 @@ class PlantInitializationService
                     'newweight' => 1,
                     'manual_weight' => 1,
                     'weight_mandatory' => 1,
+                    'consolidated_attendance' => 1,
                     'camera' => 1,
                     'camera_url' => "",
                     'camera_url_1' => "",

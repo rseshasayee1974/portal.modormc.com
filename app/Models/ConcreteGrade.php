@@ -17,6 +17,7 @@ class ConcreteGrade extends Model
         'name',
         'concrete_code',
         'hsn_code',
+        'density_mt_per_m3',
         'concrete_ratio',
         'cement_ratio',
         
@@ -32,6 +33,7 @@ class ConcreteGrade extends Model
     ];
 
     protected $casts = [
+        'density_mt_per_m3' => 'decimal:3',
         'status' => 'boolean',
         'is_system' => 'boolean',
         'cement_ratio' => 'decimal:2',
