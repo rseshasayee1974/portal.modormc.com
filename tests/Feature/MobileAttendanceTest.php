@@ -210,6 +210,7 @@ class MobileAttendanceTest extends TestCase
                 $table->softDeletes();
             });
         }
+        (require database_path('migrations/2026_12_08_173300_create_plant_holidays.php'))->up();
         foreach (['mm_role_has_permissions' => ['role_id', 'permission_id'], 'mm_model_has_roles' => ['role_id', 'model_id', 'model_type'], 'mm_model_has_permissions' => ['permission_id', 'model_id', 'model_type']] as $name => $columns) {
             Schema::create($name, function (Blueprint $table) use ($columns) {
                 foreach ($columns as $column) {
@@ -311,6 +312,58 @@ class MobileAttendanceTest extends TestCase
         Carbon::setTestNow(Carbon::parse($time, 'Asia/Kolkata'));
     }
 
+    public function test_plant_holiday_setup_saves_edits_and_scopes_dates(): void
+    {
+        session(['active_plant_id' => 1]);
+        $controller = new class extends \App\Http\Controllers\PlantHolidayController {
+            protected function authorizeModule(string $action, ?string $module = null): void {}
+        };
+        $context = app(\App\Services\PlantContextService::class);
+        $data = ['holiday_date' => '2026-10-20', 'name' => 'Local holiday', 'category' => 'government'];
+        $request = fn ($payload) => \Illuminate\Http\Request::create('/', 'POST', $payload);
+        $controller->store($request($data), $context);
+        $holiday = \App\Models\PlantHoliday::firstOrFail();
+        $controller->update($request(array_replace($data, ['category' => 'other'])), $holiday, $context);
+        $this->assertSame('other', $holiday->fresh()->category);
+        try {
+            $controller->store($request($data), $context);
+            $this->fail('Duplicate date was accepted.');
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            $this->assertArrayHasKey('holiday_date', $error->errors());
+        }
+        session(['active_plant_id' => 2]);
+        $controller->store($request($data), $context);
+        try {
+            $controller->destroy($holiday, $context);
+            $this->fail('Another plant removed the holiday.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $error) {
+            $this->assertSame(404, $error->getStatusCode());
+        }
+        session(['active_plant_id' => 1]);
+        $controller->destroy($holiday, $context);
+        $this->assertDatabaseCount('mm_plant_holidays', 1);
+    }
+
+    public function test_manual_attendance_store_skips_rows_without_check_in(): void
+    {
+        session(['active_plant_id' => 1]);
+        Schema::table('mm_personnels', fn (Blueprint $table) => $table->string('employment_type')->default('permanent'));
+        $controller = new class extends \App\Http\Controllers\AttendanceController {
+            protected function authorizeModule(string $action, ?string $module = null): void {}
+        };
+        $day = '2026-10-21';
+        $checkedIn = ['personnel_id' => 1, 'status' => 'present', 'check_in' => "$day 09:00:00"];
+        $blank = ['personnel_id' => 2, 'status' => 'present', 'check_out' => "$day 17:00:00"];
+        $store = fn ($data) => $controller->store(\Illuminate\Http\Request::create('/', 'POST', ['attendance_date' => $day] + $data));
+        $store(['attendances' => [$checkedIn, $blank]]);
+        $this->assertDatabaseCount('mm_attendances', 1);
+        $this->assertDatabaseHas('mm_attendances', ['personnel_id' => 1, 'check_in' => "$day 09:00:00", 'check_out' => null]);
+        $store($blank);
+        $store(['attendances' => [array_replace($checkedIn, ['check_in' => null]), $blank]]);
+        $this->assertDatabaseCount('mm_attendances', 1);
+        $this->assertDatabaseHas('mm_attendances', ['personnel_id' => 1, 'check_in' => "$day 09:00:00"]);
+    }
+
     public function test_consolidated_weekoffs_include_only_unmarked_sundays_during_employment(): void
     {
         $this->withSession(['active_plant_id' => 1]);
@@ -353,6 +406,15 @@ class MobileAttendanceTest extends TestCase
         $this->assertSame(3, $onlyOff['totals']['weekoff']);
         $onlyPresent = $service->generate($params + ['attendance_status' => 'present']);
         $this->assertSame(0, $onlyPresent['totals']['weekoff']);
+        foreach ([[1, '2026-10-25', 'government'], [1, '2026-10-21', 'other'], [1, '2026-10-11', 'other'], [2, '2026-10-22', 'other']] as [$plant, $date, $category]) {
+            DB::table('mm_plant_holidays')->insert(['plant_id' => $plant, 'holiday_date' => $date, 'category' => $category, 'name' => 'Plant holiday']);
+        }
+        $holidayReport = $service->generate($params + ['employee_id' => 1, 'attendance_status' => 'holiday']);
+        $this->assertSame(['2026-10-21', '2026-10-25'], $holidayReport['transactions']->pluck('date')->all());
+        $this->assertSame(['Holiday', 'Holiday'], $holidayReport['transactions']->pluck('status_label')->all());
+        $this->assertSame(['', ''], $holidayReport['transactions']->pluck('check_in')->all());
+        $this->assertSame(3, $service->generate($params)['totals']['holiday']);
+        $this->assertSame(2, $service->generate($params + ['attendance_status' => 'weekoff'])['totals']['weekoff']);
         $this->assertDatabaseCount('mm_attendances', 2);
     }
 
@@ -777,5 +839,18 @@ class MobileAttendanceTest extends TestCase
         $this->assertSame('0.00', $sunday->absent_days);
         $this->assertSame('0.00', $sunday->paid_leave_days);
         $this->assertSame('1000.00', $sunday->gross_salary);
+        $this->assertSame('1000.00', $sunday->net_salary);
+        DB::table('mm_plant_holidays')->insert(['plant_id' => 1, 'holiday_date' => '2026-10-26', 'category' => 'other', 'name' => 'Plant holiday']);
+        DB::table('mm_plant_holidays')->insert(['plant_id' => 1, 'holiday_date' => '2026-10-25', 'category' => 'government', 'name' => 'Sunday holiday']);
+        $holidayPeriod = DB::table('mm_payroll_periods')->insertGetId([
+            'plant_id' => 1, 'from_date' => '2026-10-25', 'to_date' => '2026-10-26', 'status' => 'draft',
+        ]);
+        app(\App\Services\PayrollGenerationService::class)->generateForPeriod($holidayPeriod, 1, [1]);
+        $holiday = \App\Models\Payslip::withoutGlobalScope('plant_id')->where('payroll_period_id', $holidayPeriod)->firstOrFail();
+        $this->assertSame('1000.00', $holiday->gross_salary);
+        $this->assertSame('1000.00', $holiday->net_salary);
+        $this->assertSame('2.00', $holiday->present_days);
+        $this->assertSame('0.00', $holiday->absent_days);
+        $this->assertSame('0.00', $holiday->paid_leave_days);
     }
 }

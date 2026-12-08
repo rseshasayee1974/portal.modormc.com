@@ -35,7 +35,8 @@ class AttendanceController extends Controller
                 ->get(),
             'departments' => Department::query()->get(['id', 'name', 'code']),
             'shifts' => Shift::get(['id', 'shift_name', 'start_time', 'end_time']),
-            'statuses' => ['present', 'absent', 'weekoff'],
+            'holidays' => \App\Models\PlantHoliday::where('plant_id', $activePlantId)->pluck('name', 'holiday_date'),
+            'statuses' => ['present', 'absent', 'weekoff', 'holiday'],
             'sources' => ['manual', 'biometric', 'mobile', 'web']
         ]);
     }
@@ -48,6 +49,12 @@ class AttendanceController extends Controller
 
         // Handle bulk attendance submission (by department or multi-employee selection)
         if ($request->has('attendances') && is_array($request->attendances)) {
+            $entries = array_filter($request->attendances, fn ($item) =>
+                !is_array($item) || $this->hasEntryCheckIn($item));
+            if (!$entries) {
+                return back()->with('info', 'No attendance saved. Enter a check-in time for at least one employee.');
+            }
+            $request->merge(['attendances' => array_values($entries)]);
             $request->validate([
                 'attendance_date' => 'required|date',
                 'attendances' => 'required|array|min:1',
@@ -102,6 +109,9 @@ class AttendanceController extends Controller
         }
 
         // Single attendance record store
+        if (!$this->hasEntryCheckIn($request->only('check_in', 'status'))) {
+            return back()->with('info', 'Attendance skipped because there is no check-in time.');
+        }
         $validated = $request->validate([
             'personnel_id' => ['required', $this->personnelRule()],
             'shift_id' => 'nullable|exists:mm_shifts,id',
@@ -199,9 +209,14 @@ class AttendanceController extends Controller
         return redirect()->back()->with('success', 'Attendance record deleted successfully.');
     }
 
+    private function hasEntryCheckIn(array $item): bool
+    {
+        return filled($item['check_in'] ?? null) && !in_array($item['status'] ?? null, ['absent', 'weekoff', 'holiday'], true);
+    }
+
     private function normalizePunchTime(?string $value, string $status): ?string
     {
-        if (! filled($value) || in_array($status, ['absent', 'weekoff'], true)) {
+        if (! filled($value) || in_array($status, ['absent', 'weekoff', 'holiday'], true)) {
             return null;
         }
 

@@ -75,6 +75,7 @@ const props = defineProps<{
     departments: Department[];
     shifts: Shift[];
     statuses: string[];
+    holidays: Record<string, string>;
     sources: string[];
 }>();
 
@@ -104,7 +105,7 @@ interface EmployeeAttendanceRow {
 }
 
 const employeeRows = ref<Record<number, EmployeeAttendanceRow>>({});
-const noPunches = (status?: string) => status === 'absent' || status === 'weekoff';
+const noPunches = (status?: string) => status === 'absent' || status === 'weekoff' || status === 'holiday';
 
 const initializeRows = () => {
     const baseDate = attendanceDate.value || entityCalendarDate();
@@ -113,31 +114,14 @@ const initializeRows = () => {
         .filter(att => calendarDateString(entityCalendarDate(att.attendance_date)) === dateKey)
         .map(att => [att.personnel_id, att] as const));
     props.personnel.forEach(p => {
-        let defaultCheckIn: Date | null = null;
-        let defaultCheckOut: Date | null = null;
-
-        if (p.shift_start_time) {
-            const [sh, sm, ss] = p.shift_start_time.split(':').map(Number);
-            defaultCheckIn = new Date(baseDate);
-            defaultCheckIn.setHours(sh, sm, ss || 0, 0);
-        }
-        if (p.shift_end_time) {
-            const [eh, em, es] = p.shift_end_time.split(':').map(Number);
-            defaultCheckOut = new Date(baseDate);
-            defaultCheckOut.setHours(eh, em, es || 0, 0);
-            if (defaultCheckIn && defaultCheckOut <= defaultCheckIn) {
-                defaultCheckOut.setDate(defaultCheckOut.getDate() + 1);
-            }
-        }
-
         const saved = savedRows.get(p.id);
-        const status = saved?.status ?? (baseDate.getDay() === 0 ? 'weekoff' : 'present');
+        const status = saved?.status ?? (props.holidays[dateKey] ? 'holiday' : baseDate.getDay() === 0 ? 'weekoff' : 'present');
 
         employeeRows.value[p.id] = {
             personnel_id: p.id,
             status,
-            check_in: saved ? (saved.check_in ? entityCalendarDate(saved.check_in) : null) : defaultCheckIn,
-            check_out: saved ? (saved.check_out ? entityCalendarDate(saved.check_out) : null) : defaultCheckOut,
+            check_in: saved?.check_in ? entityCalendarDate(saved.check_in) : null,
+            check_out: saved?.check_out ? entityCalendarDate(saved.check_out) : null,
             worked_hours: 0,
             overtime_hours: 0,
             late_hours: 0,
@@ -447,10 +431,10 @@ const submitDepartmentAttendance = () => {
             shift_id: row?.shift_id ?? null,
             notes: row?.notes || '',
         };
-    });
+    }).filter(entry => entry.check_in);
 
     if (listToSubmit.length === 0) {
-        Swal.fire('No Employees', 'No employees found for the selected department filter.', 'info');
+        Swal.fire('No attendance to save', 'Enter a check-in time for at least one employee.', 'info');
         return;
     }
 

@@ -401,6 +401,7 @@ Route::middleware([
         Route::delete('shifts/assign/{employeeShift}', [ShiftController::class, 'removeShiftAssignment'])->name('shifts.unassign');
 
         Route::resource('attendances', AttendanceController::class);
+        Route::resource('holidays', \App\Http\Controllers\PlantHolidayController::class)->only(['index', 'store', 'update', 'destroy']);
 
         Route::resource('leave-applications', LeaveApplicationController::class);
         Route::post('leave-applications/{leaveApplication}/approve', [LeaveApplicationController::class, 'approve'])->name('leave-applications.approve');

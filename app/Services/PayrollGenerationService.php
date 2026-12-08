@@ -83,6 +83,7 @@ class PayrollGenerationService
         $startDate = $period->from_date;
         $endDate = $period->to_date;
         $working_days = $startDate->diffInDays($endDate) + 1;
+        $holidays = \App\Models\PlantHoliday::dates($plantId, $startDate->toDateString(), $endDate->toDateString());
 
         $targetPersonnelIds = $personnelList->pluck('id')->toArray();
 
@@ -151,6 +152,7 @@ class PayrollGenerationService
             $startDate,
             $endDate,
             $working_days,
+            $holidays,
             $existingPayslipPersonnelIds,
             $allAttendances,
             $allLeaves,
@@ -211,7 +213,8 @@ class PayrollGenerationService
                     
                     $attendance = $employeeAttendances->get($dateStr);
                     // A scheduled day off is paid even when a leave application spans it.
-                    if ($attendance?->status === 'weekoff' || (!$attendance && $currentDate->isSunday())) {
+                    if (in_array($attendance?->status, ['weekoff', 'holiday'], true)
+                        || (!$attendance && ($currentDate->isSunday() || $holidays->has($dateStr)))) {
                         $present_days += 1.0;
                     } elseif (isset($leaveMap[$dateStr])) {
                         $leaveDays = (float)$leaveMap[$dateStr]['days'];

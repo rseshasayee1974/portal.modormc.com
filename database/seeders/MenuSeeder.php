@@ -151,6 +151,7 @@ class MenuSeeder extends Seeder
             );
         }
         Menu::installMobileAppPermissionsMenu();
+        Menu::installHolidaySetupMenu();
         Menu::updateOrCreate(['alias' => 'opening-balances'], [
             'menutype' => 2, 'title' => 'Opening Balances', 'link' => 'finance/opening-balances',
             'icon' => 'DocumentChartBarIcon', 'published' => 1, 'parent_id' => 9,

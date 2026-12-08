@@ -95,6 +95,7 @@ class PermissionSeeder extends Seeder
             'DESIGNATION' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE'],
             'SHIFT' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE'],
             'ATTENDANCE' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'EXPORT'],
+            'HOLIDAY' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE'],
             'LEAVE_TYPE' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE'],
             'LEAVE_APPLICATION' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'APPROVE'],
             'SALARY_COMPONENT' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE'],

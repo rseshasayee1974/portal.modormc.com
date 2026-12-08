@@ -18,6 +18,7 @@ const error = ref('');
 const toast = useToast();
 
 async function load() {
+    rows.value = [];
     if (!props.userId) return;
     busy.value = true;
     error.value = '';
@@ -31,13 +32,20 @@ async function load() {
     }
 }
 
-async function save() {
+async function save(grantAll = false) {
+    if (busy.value || !rows.value.length) return;
+    const userId = props.userId;
+    const permissions = rows.value.map(row => ({
+        module: row.module,
+        actions: [...(grantAll ? row.actions : row.granted)],
+    }));
     busy.value = true;
     error.value = '';
     try {
-        const { data } = await axios.put(`/membership/users/${props.userId}/mobile-permissions`, {
-            permissions: rows.value.map(({ module, granted }) => ({ module, actions: granted })),
-        });
+        const { data } = await axios.put(`/membership/users/${userId}/mobile-permissions`, { permissions });
+        if (grantAll && userId === props.userId) {
+            rows.value.forEach(row => { row.granted = [...row.actions]; });
+        }
         toast.add({ severity: 'success', summary: 'Saved', detail: data.message || 'Mobile permissions saved.', life: 3000 });
     } catch (e: any) {
         error.value = e?.response?.data?.message || 'Could not save mobile app permissions.';
@@ -53,10 +61,14 @@ watch(() => props.userId, load, { immediate: true });
     <BaseCard title="Module Access"
         subtitle="These permissions apply only in the selected plant and are checked by mobile API requests."
         class="mt-5">
-        <div class="mb-4 flex items-center justify-between gap-3">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
             <p class="text-xs text-gray-500">Choose the actions this user can perform in each module.</p>
-            <BaseButton label="Save Permissions" icon="pi pi-check" variant="filled" :loading="busy" :disabled="busy"
-                @click="save" />
+            <div class="flex flex-wrap gap-2">
+                <BaseButton label="Grant all permissions" icon="pi pi-check-square" variant="outlined"
+                    :disabled="busy || !rows.length" @click="save(true)" />
+                <BaseButton label="Save Permissions" icon="pi pi-check" variant="filled" :loading="busy"
+                    :disabled="busy || !rows.length" @click="save()" />
+            </div>
         </div>
         <div v-if="error"
             class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
