@@ -252,6 +252,31 @@ class MobileAttendanceTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_consolidated_attendance_counts_filtered_days_per_employee(): void
+    {
+        $this->withSession(['active_plant_id' => 1]);
+        Schema::table('mm_personnels', fn (Blueprint $table) => $table->string('employment_type')->default('permanent'));
+        foreach ([[1, '2026-10-20', 'present', 8], [1, '2026-10-21', 'half_day', 4.5],
+            [2, '2026-10-20', 'absent', 0], [2, '2026-10-19', 'present', 8]] as [$employee, $day, $status, $hours]) {
+            DB::table('mm_attendances')->insert([
+                'plant_id' => 1, 'personnel_id' => $employee, 'attendance_date' => $day,
+                'status' => $status, 'worked_hours' => $hours,
+            ]);
+        }
+        $service = app(\App\Services\Reports\AttendanceReportService::class);
+        $params = ['start' => '2026-10-20', 'end' => '2026-10-21', 'attendance_view' => 'consolidated'];
+        $result = $service->generate($params);
+        $this->assertSame(2, $result['total_employees']);
+        $this->assertSame(3, $result['total_records']);
+        $this->assertSame(1, $result['transactions'][0]['half_day']);
+        $this->assertSame(2, $result['transactions'][0]['recorded_days']);
+        $this->assertSame(12.5, $result['transactions'][0]['worked_hours']);
+        $this->assertSame(1, $result['transactions'][1]['absent']);
+        $filtered = $service->generate($params + ['attendance_status' => 'present', 'employee_id' => 1]);
+        $this->assertSame(1, $filtered['total_records']);
+        $this->assertSame(8.0, $filtered['totals']['worked_hours']);
+    }
+
     private function at(string $time): void
     {
         Carbon::setTestNow(Carbon::parse($time, 'Asia/Kolkata'));

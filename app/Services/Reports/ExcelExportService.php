@@ -374,11 +374,11 @@ class ExcelExportService
             );
         }
         if ($type === 'attendance') {
-            $columns = AttendanceReportService::COLUMNS;
+            $columns = $data['columns'] ?? AttendanceReportService::COLUMNS;
             $rows = collect($data['transactions'] ?? [])->map(fn ($row) => array_map(fn ($field) => $row[$field] ?? '', array_keys($columns)))->all();
             $totals = array_map(fn ($field) => $data['totals'][$field] ?? '', array_keys($columns));
             $totals[0] = 'Total';
-            return $this->export('Attendance Report', ($start ?? '').' to '.($end ?? ''), array_values($columns), $rows, $totals);
+            return $this->export($data['report_title'] ?? 'Attendance Report', ($start ?? '').' to '.($end ?? ''), array_values($columns), $rows, $totals);
         }
         $title = strtoupper(str_replace('_', ' ', $type)) . " REPORT";
         $startLabel = $start ? (str_contains($start, ':') ? \Carbon\Carbon::parse($start)->setTimezone(config('app.timezone'))->format('d-m-Y H:i') : \Carbon\Carbon::parse($start)->setTimezone(config('app.timezone'))->format('d-m-Y')) : '';
