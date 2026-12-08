@@ -311,6 +311,51 @@ class MobileAttendanceTest extends TestCase
         Carbon::setTestNow(Carbon::parse($time, 'Asia/Kolkata'));
     }
 
+    public function test_consolidated_weekoffs_include_only_unmarked_sundays_during_employment(): void
+    {
+        $this->withSession(['active_plant_id' => 1]);
+        Schema::table('mm_personnels', fn (Blueprint $table) => $table->string('employment_type')->default('permanent'));
+        DB::table('mm_personnels')->where('id', 2)->update(['joining_date' => '2026-10-18', 'exit_date' => '2026-10-24']);
+        DB::table('mm_attendances')->insert([
+            ['plant_id' => 1, 'personnel_id' => 1, 'attendance_date' => '2026-10-11', 'status' => 'present'],
+            ['plant_id' => 1, 'personnel_id' => 1, 'attendance_date' => '2026-10-18', 'status' => 'weekoff'],
+        ]);
+        $params = ['start' => '2026-10-11', 'end' => '2026-10-25'];
+        $service = app(\App\Services\Reports\AttendanceReportService::class);
+        $all = $service->generate($params);
+        $this->assertSame([2, 1], $all['transactions']->pluck('weekoff')->all());
+        $this->assertSame(2, $all['total_records']);
+        $this->assertSame(3, $all['totals']['weekoff']);
+        $this->assertSame(0, $all['totals']['absent']);
+        $individual = $service->generate($params + ['employee_id' => 2]);
+        $this->assertSame(1, $individual['period_summary']['values']['weekoff']);
+        $this->assertCount(1, $individual['transactions']);
+        $off = $individual['transactions']->first();
+        $this->assertSame('2026-10-18', $off['date']);
+        $this->assertSame('Paid Week Off', $off['status_label']);
+        $this->assertSame('', $off['check_in']);
+        $this->assertSame('', $off['check_out']);
+        $this->assertSame(0, $individual['period_summary']['values']['recorded_days']);
+        $mixed = $service->generate($params + ['employee_id' => 1]);
+        $this->assertSame(['2026-10-11', '2026-10-18', '2026-10-25'], $mixed['transactions']->pluck('date')->all());
+        $this->assertSame(['present', 'weekoff', 'weekoff'], $mixed['transactions']->pluck('status')->all());
+        $sheet = app(\App\Services\Reports\ExcelExportService::class)
+            ->generateExcelReport('attendance', $params['start'], $params['end'], $individual)->getActiveSheet();
+        $excelRow = collect($sheet->toArray())->first(fn ($row) => $row[0] === $off['date']);
+        $this->assertSame('Paid Week Off', $excelRow[4]);
+        $this->assertNull($excelRow[5]);
+        $this->assertNull($excelRow[6]);
+        $html = view('reports.attendance_report', $individual + [
+            'reportBrand' => ['logo' => null, 'name' => '', 'address' => '', 'gstin' => ''],
+        ])->render();
+        $this->assertMatchesRegularExpression('/Paid Week Off<\/td>\s*<td[^>]*><\/td>\s*<td[^>]*><\/td>/', $html);
+        $onlyOff = $service->generate($params + ['attendance_status' => 'weekoff']);
+        $this->assertSame(3, $onlyOff['totals']['weekoff']);
+        $onlyPresent = $service->generate($params + ['attendance_status' => 'present']);
+        $this->assertSame(0, $onlyPresent['totals']['weekoff']);
+        $this->assertDatabaseCount('mm_attendances', 2);
+    }
+
     public function test_no_shift_accepts_own_check_in_time_and_reports_user_and_schedule(): void
     {
         DB::table('mm_personnels')->where('id', 1)->update(['shift_start_time' => null, 'shift_end_time' => null]);
@@ -673,8 +718,11 @@ class MobileAttendanceTest extends TestCase
         $this->assertFalse($metrics['is_late']);
     }
 
-    public function test_closed_mobile_attendance_on_first_day_is_included_in_generated_payroll(): void
+    private function preparePayrollTables(): void
     {
+        Schema::table('mm_personnels', fn (Blueprint $table) => $table->string('employment_type')->default('permanent'));
+        (require database_path('migrations/2026_11_13_103300_create_mobile_module_permissions_table.php'))->up();
+        (require database_path('migrations/2026_11_13_104811_create_mobile_permissions_table.php'))->up();
         foreach ([
             'mm_employee_salary_structures' => ['personnel_id', 'salary_component_id', 'amount', 'effective_from', 'effective_to'],
             'mm_salary_components' => ['plant_id', 'name', 'type', 'calculation_type', 'default_value'],
@@ -698,6 +746,11 @@ class MobileAttendanceTest extends TestCase
         });
         DB::table('mm_salary_components')->insert(['id' => 1, 'plant_id' => 1, 'name' => 'Basic', 'type' => 'earning', 'calculation_type' => 'fixed', 'default_value' => 1000]);
         DB::table('mm_employee_salary_structures')->insert(['personnel_id' => 1, 'salary_component_id' => 1, 'amount' => 1000, 'effective_from' => '2026-01-01']);
+    }
+
+    public function test_closed_mobile_attendance_on_first_day_is_included_in_generated_payroll(): void
+    {
+        $this->preparePayrollTables();
         $id = $this->postJson('/api/mobile/v1/attendances/check-in')->assertCreated()->json('data.id');
         $this->at('2026-10-21 17:00:00');
         $this->postJson('/api/mobile/v1/attendances/'.$id.'/check-out')->assertOk();
@@ -707,5 +760,22 @@ class MobileAttendanceTest extends TestCase
         $this->assertSame('1.00', $slip->present_days);
         $this->assertSame('1.00', $slip->absent_days);
         $this->assertSame('500.00', $slip->gross_salary);
+    }
+
+    public function test_default_sunday_is_paid_without_absence_or_leave(): void
+    {
+        $this->preparePayrollTables();
+        // An unmarked Sunday is paid even when an unpaid leave application spans it.
+        DB::table('mm_leave_applications')->insert([
+            'personnel_id' => 1, 'status' => 'approved', 'from_date' => '2026-10-24', 'to_date' => '2026-10-26',
+        ]);
+        $sundayPeriod = DB::table('mm_payroll_periods')->insertGetId([
+            'plant_id' => 1, 'from_date' => '2026-10-25', 'to_date' => '2026-10-25', 'status' => 'draft',
+        ]);
+        app(\App\Services\PayrollGenerationService::class)->generateForPeriod($sundayPeriod, 1, [1]);
+        $sunday = \App\Models\Payslip::withoutGlobalScope('plant_id')->where('payroll_period_id', $sundayPeriod)->firstOrFail();
+        $this->assertSame('0.00', $sunday->absent_days);
+        $this->assertSame('0.00', $sunday->paid_leave_days);
+        $this->assertSame('1000.00', $sunday->gross_salary);
     }
 }

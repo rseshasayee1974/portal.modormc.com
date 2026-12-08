@@ -35,8 +35,7 @@ class AttendanceController extends Controller
                 ->get(),
             'departments' => Department::query()->get(['id', 'name', 'code']),
             'shifts' => Shift::get(['id', 'shift_name', 'start_time', 'end_time']),
-            'statuses' => ['present', 'absent'],
-            // 'statuses' => ['present', 'absent', 'half_day', 'leave', 'holiday', 'weekoff', 'on_duty'],
+            'statuses' => ['present', 'absent', 'weekoff'],
             'sources' => ['manual', 'biometric', 'mobile', 'web']
         ]);
     }
@@ -202,7 +201,7 @@ class AttendanceController extends Controller
 
     private function normalizePunchTime(?string $value, string $status): ?string
     {
-        if (! filled($value) || $status === 'absent') {
+        if (! filled($value) || in_array($status, ['absent', 'weekoff'], true)) {
             return null;
         }
 

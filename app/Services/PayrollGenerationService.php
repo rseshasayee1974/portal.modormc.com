@@ -209,8 +209,11 @@ class PayrollGenerationService
                 while ($currentDate->lte($endDate)) {
                     $dateStr = $currentDate->toDateString();
                     
-                    // 1. Approved Leave Application takes top priority
-                    if (isset($leaveMap[$dateStr])) {
+                    $attendance = $employeeAttendances->get($dateStr);
+                    // A scheduled day off is paid even when a leave application spans it.
+                    if ($attendance?->status === 'weekoff' || (!$attendance && $currentDate->isSunday())) {
+                        $present_days += 1.0;
+                    } elseif (isset($leaveMap[$dateStr])) {
                         $leaveDays = (float)$leaveMap[$dateStr]['days'];
                         $isPaid = (bool)$leaveMap[$dateStr]['is_paid'];
                         

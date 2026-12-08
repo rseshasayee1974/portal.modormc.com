@@ -378,7 +378,7 @@ class ExcelExportService
             $rows = collect($data['transactions'] ?? [])->map(fn ($row) => array_map(fn ($field) => $row[$field] ?? '', array_keys($columns)))->all();
             $totals = array_map(fn ($field) => $data['totals'][$field] ?? '', array_keys($columns));
             $totals[0] = 'Total';
-            $sections = ['footer' => $data['footer'] ?? null];
+            $sections = ['footer' => $data['footer'] ?? null, 'typed_rows' => true];
             if (isset($data['period_summary'])) {
                 $summary = $data['period_summary'];
                 $sections['tables'][] = [

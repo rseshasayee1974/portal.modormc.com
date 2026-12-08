@@ -90,6 +90,8 @@ const tableFilters = ref({
 
 interface EmployeeAttendanceRow {
     personnel_id: number;
+    shift_id: number | null;
+    is_late: boolean;
     status: string;
     check_in: Date | null;
     check_out: Date | null;
@@ -102,13 +104,17 @@ interface EmployeeAttendanceRow {
 }
 
 const employeeRows = ref<Record<number, EmployeeAttendanceRow>>({});
+const noPunches = (status?: string) => status === 'absent' || status === 'weekoff';
 
 const initializeRows = () => {
+    const baseDate = attendanceDate.value || entityCalendarDate();
+    const dateKey = calendarDateString(baseDate);
+    const savedRows = new Map(props.attendances
+        .filter(att => calendarDateString(entityCalendarDate(att.attendance_date)) === dateKey)
+        .map(att => [att.personnel_id, att] as const));
     props.personnel.forEach(p => {
         let defaultCheckIn: Date | null = null;
         let defaultCheckOut: Date | null = null;
-
-        const baseDate = attendanceDate.value ? new Date(attendanceDate.value) : entityCalendarDate();
 
         if (p.shift_start_time) {
             const [sh, sm, ss] = p.shift_start_time.split(':').map(Number);
@@ -124,20 +130,22 @@ const initializeRows = () => {
             }
         }
 
-        const existingRow = employeeRows.value[p.id];
+        const saved = savedRows.get(p.id);
+        const status = saved?.status ?? (baseDate.getDay() === 0 ? 'weekoff' : 'present');
 
         employeeRows.value[p.id] = {
             personnel_id: p.id,
-            status: existingRow ? existingRow.status : 'present',
-            check_in: existingRow && existingRow.check_in ? existingRow.check_in : defaultCheckIn,
-            check_out: existingRow && existingRow.check_out ? existingRow.check_out : defaultCheckOut,
+            status,
+            check_in: saved ? (saved.check_in ? entityCalendarDate(saved.check_in) : null) : defaultCheckIn,
+            check_out: saved ? (saved.check_out ? entityCalendarDate(saved.check_out) : null) : defaultCheckOut,
             worked_hours: 0,
             overtime_hours: 0,
             late_hours: 0,
             is_late: false,
             is_early_departure: false,
-            source: 'manual',
-            notes: existingRow && existingRow.notes ? existingRow.notes : '',
+            source: saved?.source ?? 'manual',
+            shift_id: saved?.shift_id ?? null,
+            notes: saved?.notes ?? '',
         };
 
         updateMetricsForPersonnel(p.id);
@@ -148,7 +156,9 @@ const updateMetricsForPersonnel = (pId: number) => {
     const row = employeeRows.value[pId];
     if (!row) return;
 
-    if (row.status === 'absent') {
+    if (noPunches(row.status)) {
+        row.check_in = null;
+        row.check_out = null;
         row.worked_hours = 0;
         row.overtime_hours = 0;
         row.late_hours = 0;
@@ -240,7 +250,7 @@ const departmentOptions = computed(() => [
 ]);
 
 const statusOptions = computed(() =>
-    props.statuses.map(s => ({ label: s.toUpperCase().replace('_', ' '), value: s }))
+    props.statuses.map(s => ({ label: s === 'weekoff' ? 'WEEK OFF (PAID)' : s.toUpperCase().replace('_', ' '), value: s }))
 );
 
 const sourceOptions = computed(() =>
@@ -401,8 +411,8 @@ const updateSingleAttendance = () => {
     if (!editingId.value) return;
     singleForm.transform(data => {
         const attDateStr = calendarDateString(data.attendance_date);
-        const checkInDate = data.check_in ? syncTimeToDate(data.check_in, data.attendance_date) : null;
-        const checkOutDate = data.check_out ? syncTimeToDate(data.check_out, data.attendance_date, checkInDate) : null;
+        const checkInDate = !noPunches(data.status) && data.check_in ? syncTimeToDate(data.check_in, data.attendance_date) : null;
+        const checkOutDate = !noPunches(data.status) && data.check_out ? syncTimeToDate(data.check_out, data.attendance_date, checkInDate) : null;
         return {
             ...data,
             attendance_date: attDateStr,
@@ -421,8 +431,8 @@ const submitDepartmentAttendance = () => {
     const attDate = attendanceDate.value;
     const listToSubmit = filteredPersonnel.value.map(p => {
         const row = employeeRows.value[p.id];
-        const checkInDate = row?.status !== 'absent' && row?.check_in ? syncTimeToDate(row.check_in, attDate) : null;
-        const checkOutDate = row?.status !== 'absent' && row?.check_out ? syncTimeToDate(row.check_out, attDate, checkInDate) : null;
+        const checkInDate = !noPunches(row?.status) && row?.check_in ? syncTimeToDate(row.check_in, attDate) : null;
+        const checkOutDate = !noPunches(row?.status) && row?.check_out ? syncTimeToDate(row.check_out, attDate, checkInDate) : null;
         return {
             personnel_id: p.id,
             status: row?.status || 'present',
@@ -433,7 +443,8 @@ const submitDepartmentAttendance = () => {
             late_hours: row?.late_hours || 0,
             is_late: !!row?.is_late,
             is_early_departure: !!row?.is_early_departure,
-            source: 'manual',
+            source: row?.source ?? 'manual',
+            shift_id: row?.shift_id ?? null,
             notes: row?.notes || '',
         };
     });
@@ -672,7 +683,7 @@ watch(
                                                     :baseDate="attendanceDate" :autoFillOnSubmit="false"
                                                     hourFormat="12" :showIcon="false" placeholder="Check In"
                                                     class="w-full text-xs"
-                                                    :disabled="employeeRows[p.id].status === 'absent'"
+                                                    :disabled="noPunches(employeeRows[p.id].status)"
                                                     @change="updateMetricsForPersonnel(p.id)" />
                                             </td>
 
@@ -683,7 +694,7 @@ watch(
                                                     :baseDate="attendanceDate" :autoFillOnSubmit="false"
                                                     hourFormat="12" :showIcon="false" placeholder="Check Out"
                                                     class="w-full text-xs"
-                                                    :disabled="employeeRows[p.id].status === 'absent'"
+                                                    :disabled="noPunches(employeeRows[p.id].status)"
                                                     @change="updateMetricsForPersonnel(p.id)" />
                                             </td>
                                             
@@ -697,7 +708,7 @@ watch(
 
                                             <!-- Real-time Metrics Pills -->
                                             <td class="py-2 px-3.5 text-right">
-                                                <div v-if="employeeRows[p.id] && employeeRows[p.id].status !== 'absent'"
+                                                <div v-if="employeeRows[p.id] && !noPunches(employeeRows[p.id].status)"
                                                     class="flex items-center gap-1.5 justify-end text-[10px]">
                                                     <span
                                                         class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-medium"
@@ -873,7 +884,7 @@ watch(
                                             <BaseDatePicker v-model="singleForm.check_in" showTime timeOnly
                                                 :baseDate="singleForm.attendance_date" :autoFillOnSubmit="false"
                                                 hourFormat="12" :showIcon="false" placeholder="Select Check In"
-                                                class="w-full text-xs" :disabled="singleForm.status === 'absent'" />
+                                                class="w-full text-xs" :disabled="noPunches(singleForm.status)" />
                                             <small v-if="singleForm.errors.check_in" class="p-error text-[10px]">{{
                                                 singleForm.errors.check_in }}</small>
                                         </div>
@@ -885,7 +896,7 @@ watch(
                                             <BaseDatePicker v-model="singleForm.check_out" showTime timeOnly
                                                 :baseDate="singleForm.attendance_date" :autoFillOnSubmit="false"
                                                 hourFormat="12" :showIcon="false" placeholder="Select Check Out"
-                                                class="w-full text-xs" :disabled="singleForm.status === 'absent'" />
+                                                class="w-full text-xs" :disabled="noPunches(singleForm.status)" />
                                             <small v-if="singleForm.errors.check_out" class="p-error text-[10px]">{{
                                                 singleForm.errors.check_out }}</small>
                                         </div>
