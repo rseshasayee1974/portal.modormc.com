@@ -59,7 +59,7 @@ class PermissionSeeder extends Seeder
             'PAYMENT' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'APPROVE', 'EXPORT', 'PDF'],
             'BILLING' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'APPROVE', 'EXPORT', 'PDF'],
             'CRDRNOTE' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE'],
-            'CRM_LEAD' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'ASSIGN', 'CONVERT'],
+            'CRM_LEAD' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'ASSIGN', 'CONVERT', 'APPROVE'],
             
             // Commerce
             'PATRON' => ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'EXPORT'],

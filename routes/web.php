@@ -200,6 +200,7 @@ Route::middleware([
         Route::put('/{lead}', 'update')->name('update');
         Route::delete('/{lead}', 'destroy')->name('destroy');
         Route::post('/{lead}/convert', 'convert')->name('convert');
+        Route::post('/{lead}/approve', 'approve')->name('approve');
         Route::post('/{lead}/activities', 'activity')->name('activity');
         Route::patch('/{lead}/activities/{activity}/complete', 'complete')->name('complete');
         Route::put('/{lead}/deal', 'deal')->name('deal');

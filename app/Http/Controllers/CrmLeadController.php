@@ -61,12 +61,14 @@ class CrmLeadController extends Controller
         $plantId = $this->plantId();
         $leads = CrmLead::where('plant_id', $plantId)->with(['owner:id,username', 'deal', 'mixDesign:id,design_name'])->withMin(['activities as next_follow_up' => fn ($q) => $q->whereNull('completed_at')->whereNotNull('due_at')], 'due_at')->orderByDesc('id')->get();
         $statuses = $leads->groupBy('status')->map->count();
+        $canApprove = $this->canAccessModule('approve');
+        $leads->each(fn (CrmLead $lead) => $lead->setAttribute('allowed_statuses', $lead->allowedStatuses($canApprove)));
         $owners = $this->owners()->orderBy('username')->get(['id as value', 'username as label']);
         $customers = Patron::where('plant_id', $plantId)->ofType('Customer')->where('status', 1)->orderBy('legal_name')->get(['id', 'legal_name'])->map(fn ($p) => ['value' => $p->id, 'label' => $p->legal_name]);
 
         return Inertia::render('CrmLeads/Index', [
             'leads' => $leads, 'owners' => $owners, 'customers' => $customers,
-            'options' => ['statuses' => CrmLead::STATUSES, 'sources' => CrmLead::SOURCES, 'priorities' => CrmLead::PRIORITIES, 'activity_types' => CrmActivity::TYPES, 'deal_stages' => CrmDeal::STAGES, 'requirements' => $this->mixDesignOptions($plantId)],
+            'options' => ['statuses' => CrmLead::STATUSES, 'create_statuses' => CrmLead::STANDARD_STATUSES, 'sources' => CrmLead::SOURCES, 'priorities' => CrmLead::PRIORITIES, 'activity_types' => CrmActivity::TYPES, 'deal_stages' => CrmDeal::STAGES, 'requirements' => $this->mixDesignOptions($plantId)],
             'metrics' => [
                 'total' => $leads->count(), 'new' => $statuses->get(CrmLead::STATUS_NEW, 0), 'qualified' => $statuses->get(CrmLead::STATUS_QUALIFIED, 0), 'converted' => $statuses->get(CrmLead::STATUS_CONVERTED, 0),
                 'conversion_rate' => $leads->count() ? round($statuses->get(CrmLead::STATUS_CONVERTED, 0) / $leads->count() * 100, 1) : 0,
@@ -98,18 +100,19 @@ class CrmLeadController extends Controller
         if ($request->filled('email')) {
             $request->merge(['email' => strtolower(trim($request->input('email')))]);
         }
+        $allowedStatuses = $lead ? $lead->allowedStatuses($this->canAccessModule('approve')) : CrmLead::STANDARD_STATUSES;
         $data = $request->validate([
             'contact_name' => 'required|string|max:200', 'company_name' => 'nullable|string|max:200',
             'phone' => 'nullable|required_without:email|regex:/^[0-9]{7,15}$/', 'email' => 'nullable|required_without:phone|email|max:150',
             'enquiry_date' => 'required|date_format:Y-m-d', 'address' => 'nullable|string|max:400',
             'source' => ['required', Rule::in(CrmLead::SOURCES)], 'priority' => ['required', Rule::in(CrmLead::PRIORITIES)],
-            'status' => ['required', Rule::in($lead ? $lead->allowedStatuses() : CrmLead::STANDARD_STATUSES)],
+            'status' => ['required', Rule::in($allowedStatuses)],
             'assigned_to' => ['nullable', 'integer', Rule::in($this->owners()->pluck('id')->all())],
             'project_name' => 'nullable|string|max:200', 'requirement' => 'prohibited', 'mix_design_id' => ['nullable', 'integer', Rule::exists('mm_mix_designs', 'id')->where('plant_id', $this->plantId())->whereNull('deleted_at')->where(fn ($q) => $q->where('is_active', 1)->when($lead?->mix_design_id, fn ($q) => $q->orWhere('id', $lead->mix_design_id)))], 'estimated_quantity' => 'nullable|numeric|min:0|max:99999999999',
             'delivery_location' => 'nullable|string|max:500', 'expected_value' => 'required|numeric|min:0|max:99999999999999',
             'expected_purchase_date' => 'nullable|date_format:Y-m-d', 'remarks' => 'nullable|string|max:10000',
             'lost_reason' => 'nullable|required_if:status,'.CrmLead::STATUS_UNQUALIFIED.'|string|max:2000',
-        ]);
+        ], ['status.in' => 'Choose an available lead status: '.implode(', ', $allowedStatuses).'.']);
         $previousOwner = $lead?->assigned_to ?? auth()->id();
         $data['assigned_to'] = $data['assigned_to'] ?? null;
         if ((int) $data['assigned_to'] !== (int) $previousOwner) {
@@ -133,9 +136,40 @@ class CrmLeadController extends Controller
     public function update(Request $request, CrmLead $lead, CrmLeadService $service)
     {
         $this->authorizeModule('edit');
-        $service->update($this->scoped($lead), $this->leadData($request, $lead));
+        $this->scoped($lead);
+        if ($request->input('status') === CrmLead::STATUS_APPROVED) {
+            return $this->saveApproved($lead, $service, $request);
+        }
+        $service->update($lead, $this->leadData($request, $lead));
 
         return back()->with('success', 'Lead updated.');
+    }
+
+    public function approve(CrmLead $lead, CrmLeadService $service)
+    {
+        $this->authorizeModule('approve');
+        return $this->saveApproved($this->scoped($lead), $service);
+    }
+
+    private function saveApproved(CrmLead $lead, CrmLeadService $service, ?Request $edit = null)
+    {
+        return DB::transaction(function () use ($lead, $service, $edit) {
+            Plant::whereKey($lead->plant_id)->lockForUpdate()->firstOrFail();
+            $lead = CrmLead::where('plant_id', $lead->plant_id)->lockForUpdate()->findOrFail($lead->id);
+            $newApproval = $lead->status !== CrmLead::STATUS_APPROVED;
+            if ($newApproval) {
+                $this->authorizeModule('approve');
+            }
+            if (!in_array(CrmLead::STATUS_APPROVED, $lead->allowedStatuses(true), true)) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['status' => 'Only an open, unconverted lead can be approved.']);
+            }
+            $data = $edit ? $this->leadData($edit, $lead) : ['status' => CrmLead::STATUS_APPROVED];
+            $service->update($lead, $data);
+            if ($newApproval) {
+                $service->log($lead, 'Lead approved', 'Approved by user '.auth()->id());
+            }
+            return back()->with('success', $newApproval ? 'Lead approved.' : 'Lead updated.');
+        });
     }
 
     public function show(CrmLead $lead)

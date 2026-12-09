@@ -56,6 +56,8 @@ class CrmLeadTest extends TestCase
         DB::table('mm_menus')->updateOrInsert(['id' => 2], ['alias' => 'master', 'title' => 'Master', 'link' => 'master/addresstypes', 'menutype' => 1, 'parent_id' => 0, 'level' => 0, 'published' => 1, 'permission_name' => 'MASTER.ALL']);
         InstallCrmModule::run();
         $this->user = User::factory()->create(['is_active' => true]);
+        $role = Role::firstOrCreate(['code' => 'CRM_TEST', 'guard_name' => 'web'], ['name' => 'CRM Test']);
+        EntityUser::create(['user_id' => $this->user->id, 'entity_id' => $this->plant->entity_id, 'plant_id' => $this->plant->id, 'role_id' => $role->id]);
         session(['active_plant_id' => $this->plant->id, 'active_entity_id' => $this->plant->entity_id]);
         $this->actingAs($this->user);
         $this->user->givePermissionTo(Permission::where('module', 'CRM_LEAD')->get());
@@ -95,11 +97,36 @@ class CrmLeadTest extends TestCase
         $this->postJson(route('crm.leads.store'), $this->data(['phone' => '', 'email' => '']))->assertUnprocessable()->assertJsonValidationErrors(['phone', 'email']);
         $this->putJson(route('crm.leads.update', $lead), $this->data(['status' => 'Contacted']))->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame('Contacted', $lead->fresh()->status);
+        $this->get(route('crm.leads.index'))->assertInertia(fn ($page) => $page
+            ->where('leads.0.allowed_statuses', $lead->fresh()->allowedStatuses(true))
+            ->where('options.create_statuses', CrmLead::STANDARD_STATUSES));
         $this->assertSame(2, $lead->activities()->count());
         $this->putJson(route('crm.leads.update', $lead), $this->data(['status' => 'Converted']))->assertUnprocessable()->assertJsonValidationErrors('status');
         $this->deleteJson(route('crm.leads.destroy', $lead))->assertRedirect();
         $this->assertSoftDeleted('mm_crm_leads', ['id' => $lead->id]);
         $this->postJson(route('crm.leads.store'), $this->data())->assertRedirect()->assertSessionHasNoErrors();
+    }
+
+    public function test_web_approval_requires_permission_and_is_idempotent(): void
+    {
+        $lead = $this->lead();
+        $this->user->revokePermissionTo('CRM_LEAD.APPROVE');
+        $this->postJson(route('crm.leads.approve', $lead))->assertForbidden();
+        $data = $this->data(['status' => 'Approved', 'remarks' => 'Reviewed']);
+        $this->putJson(route('crm.leads.update', $lead), $data)->assertForbidden();
+        $this->assertSame('New', $lead->fresh()->status);
+        $this->user->givePermissionTo('CRM_LEAD.APPROVE');
+        $this->putJson(route('crm.leads.update', $lead), $data)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('Reviewed', $lead->fresh()->remarks);
+        $this->assertSame('Approved', $lead->fresh()->status);
+        $this->user->revokePermissionTo('CRM_LEAD.UPDATE');
+        $this->postJson(route('crm.leads.approve', $lead))->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(1, $lead->activities()->where('subject', 'Lead approved')->count());
+        $lead->update(['status' => 'Contacted']);
+        $this->postJson(route('crm.leads.approve', $lead))->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('Approved', $lead->fresh()->status);
+        $lead->update(['status' => 'Unqualified']);
+        $this->postJson(route('crm.leads.approve', $lead))->assertUnprocessable()->assertJsonValidationErrors('status');
     }
 
     public function test_plant_isolation_assignment_and_permissions(): void

@@ -67,8 +67,13 @@ const move = (event, stage) => {
     const lead = props.leads.find(item => item.id === Number(event.dataTransfer.getData('text/plain')));
     if (!lead) return;
     if (mode.value !== 'Deals' && (lead.converted_at || stage === 'Converted')) { transitionError.value = 'Open a qualified lead and use Convert Lead to create the customer and deal.'; return; }
+    if (mode.value !== 'Deals' && !lead.allowed_statuses.includes(stage)) {
+        transitionError.value = 'This status change requires lead approval.';
+        return;
+    }
     if ((mode.value === 'Deals' && stage === 'Lost') || (mode.value !== 'Deals' && stage === 'Unqualified')) { transitionError.value = 'Open the lead to enter a reason before choosing this stage.'; open(lead.id); return; }
     const data = mode.value === 'Deals' ? { ...lead.deal, stage } : { ...lead, status: stage };
+    if (mode.value !== 'Deals') delete data.requirement;
     movingId.value = lead.id; transitionError.value = '';
     router.put(route(mode.value === 'Deals' ? 'crm.leads.deal' : 'crm.leads.update', lead.id), data, { preserveScroll: true, onError: errors => { transitionError.value = Object.values(errors).join(' '); }, onFinish: () => { movingId.value = null; } });
 };
@@ -154,37 +159,38 @@ const getRowSerial = (index) => {
                             <p class="text-xs text-slate-400 mt-1">{{ data.enquiry_date }}</p>
                         </template>
                     </Column>
-                    <Column field="contact_name" header="Contact / Company" sortable><template #body="{ data }"><button
+                    <Column field="contact_name" header="Contact" sortable><template #body="{ data }"><button
                                 class="text-left font-semibold text-slate-800" @click="open(data.id)">{{
                                     data.contact_name }}</button>
                             <p class="text-xs text-slate-500">{{ data.company_name }}</p>
                         </template>
                     </Column>
-                    <Column field="phone" header="Phone / Email"><template #body="{ data }">
+                    <Column field="phone" header="Phone"><template #body="{ data }">
                             <p class="text-xs">{{ data.phone || '—' }}</p>
                             <p class="text-xs text-slate-400">{{ data.email }}</p>
                         </template>
                     </Column>
-                    <Column field="source" header="Source" sortable />
-                    <Column field="status" header="Status" sortable><template #body="{ data }">
+                    <!-- <Column field="source" header="Source" sortable /> -->
+                    
+                    <!-- <Column field="priority" header="Priority" sortable><template #body="{ data }"><span
+                                class="text-xs font-semibold"
+                                :class="data.priority === 'High' ? 'text-rose-600' : 'text-slate-500'">{{ data.priority
+                                }}</span></template>
+                    </Column> -->
+                    <Column field="owner.username" header="Owner" sortable><template #body="{ data }">{{
+                        data.owner?.username || 'Unassigned' }}</template></Column>
+                    <!-- <Column field="next_follow_up" header="Next Follow-up" sortable><template #body="{ data }"><span
+                                class="text-xs"
+                                :class="overdue(data) ? 'text-rose-600 font-semibold' : 'text-slate-500'">{{
+                                    dateTime(data.next_follow_up) }}</span></template>
+                    </Column> -->
+                    <Column field="expected_value" header="Value" sortable><template #body="{ data }">{{
+                        money(data.expected_value) }}</template></Column>
+                        <Column field="status" header="Status" sortable><template #body="{ data }">
                             <Tag :value="data.status" :severity="severity(data.status)" />
                             <p v-if="data.deal" class="text-xs text-slate-500 mt-1">{{ data.deal.stage }}</p>
                         </template>
                     </Column>
-                    <Column field="priority" header="Priority" sortable><template #body="{ data }"><span
-                                class="text-xs font-semibold"
-                                :class="data.priority === 'High' ? 'text-rose-600' : 'text-slate-500'">{{ data.priority
-                                }}</span></template>
-                    </Column>
-                    <Column field="owner.username" header="Owner" sortable><template #body="{ data }">{{
-                        data.owner?.username || 'Unassigned' }}</template></Column>
-                    <Column field="next_follow_up" header="Next Follow-up" sortable><template #body="{ data }"><span
-                                class="text-xs"
-                                :class="overdue(data) ? 'text-rose-600 font-semibold' : 'text-slate-500'">{{
-                                    dateTime(data.next_follow_up) }}</span></template>
-                    </Column>
-                    <Column field="expected_value" header="Value" sortable><template #body="{ data }">{{
-                        money(data.expected_value) }}</template></Column>
                     <Column header="Actions">
                         <template #body="{ data }">
                             <div class="flex gap-2">

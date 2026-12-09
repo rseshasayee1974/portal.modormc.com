@@ -21,14 +21,23 @@ trait AuthorizesModule
      */
     protected function authorizeModule(string $action, ?string $module = null): void
     {
+        abort_unless(auth()->user(), 401);
+        if (!$this->canAccessModule($action, $module)) {
+            $module ??= $this->module;
+            abort(403, "Access denied for the {$action} action in the {$module} module.");
+        }
+    }
+
+    protected function canAccessModule(string $action, ?string $module = null): bool
+    {
         $module ??= $this->module;
         $user = auth()->user();
         if (!$user) {
-            abort(401);
+            return false;
         }
 
         if ($user->hasFullAccess()) {
-            return;
+            return true;
         }
 
         // Fetch active entity role for user if available
@@ -41,7 +50,7 @@ trait AuthorizesModule
             }
         }
 
-        if ($activeRole?->grantsFullAccess()) return;
+        if ($activeRole?->grantsFullAccess()) return true;
 
         // Map common controller actions to uppercase actions
         $actionMap = [
@@ -77,12 +86,9 @@ trait AuthorizesModule
 
         $upperTenantPermissions = $tenantPermissions->map(fn($p) => strtoupper($p));
 
-        $hasPermission = collect($permissions)->contains(fn ($permission) =>
+        return collect($permissions)->contains(fn ($permission) =>
             $upperTenantPermissions->contains($permission) || (!$activeEntityId && Gate::allows($permission))
         );
 
-        if (!$hasPermission) {
-            abort(403, "Access Denied: You do not have the required permission ({$permissionSingular}) for the {$module} module.");
-        }
     }
 }

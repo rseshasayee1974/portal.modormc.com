@@ -101,7 +101,7 @@ class CrmLead extends Model
 
     protected $casts = ['mix_design_id' => 'integer', 'enquiry_date' => 'date:Y-m-d', 'expected_purchase_date' => 'date:Y-m-d', 'converted_at' => 'datetime', 'expected_value' => 'decimal:2', 'estimated_quantity' => 'decimal:3'];
 
-    public function allowedStatuses(): array
+    public function allowedStatuses(bool $canApprove = false): array
     {
         if ($this->converted_at) {
             return [self::STATUS_CONVERTED];
@@ -109,7 +109,8 @@ class CrmLead extends Model
 
         return array_merge(
             self::STANDARD_STATUSES,
-            $this->status === self::STATUS_APPROVED ? [self::STATUS_APPROVED] : []
+            $this->status === self::STATUS_APPROVED || ($canApprove && in_array($this->status, self::QUOTATION_CONVERTIBLE_STATUSES, true))
+                ? [self::STATUS_APPROVED] : []
         );
     }
 

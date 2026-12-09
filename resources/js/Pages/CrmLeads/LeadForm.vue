@@ -62,7 +62,7 @@ defineExpose({ processing: computed(() => form.processing), errors: computed(() 
             <BaseSelect v-model="form.source" :options="options.sources" label="Lead Source" :error="form.errors.source"
                 required />
             <BaseSelect v-model="form.status"
-                :options="lead?.converted_at ? ['Converted'] : options.statuses.filter(s => s !== 'Converted')"
+                :options="lead?.allowed_statuses ?? options.create_statuses"
                 label="Lead Status" :disabled="!!lead?.converted_at" :error="form.errors.status" required />
             <BaseSelect v-model="form.priority" :options="options.priorities" label="Priority"
                 :error="form.errors.priority" required />
