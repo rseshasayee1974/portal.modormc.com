@@ -321,10 +321,19 @@ class MobileAttendanceTest extends TestCase
         $context = app(\App\Services\PlantContextService::class);
         $data = ['holiday_date' => '2026-10-20', 'name' => 'Local holiday', 'category' => 'government'];
         $request = fn ($payload) => \Illuminate\Http\Request::create('/', 'POST', $payload);
-        $controller->store($request($data), $context);
+        $middleware = new \App\Http\Middleware\TitleCaseInputs();
+        $middleware->handle($request($data), fn ($input) => $controller->store($input, $context));
         $holiday = \App\Models\PlantHoliday::firstOrFail();
-        $controller->update($request(array_replace($data, ['category' => 'other'])), $holiday, $context);
+        $this->assertSame('government', $holiday->category);
+        $update = \Illuminate\Http\Request::create('/', 'PUT', array_replace($data, ['category' => 'other']));
+        $middleware->handle($update, fn ($input) => $controller->update($input, $holiday, $context));
         $this->assertSame('other', $holiday->fresh()->category);
+        try {
+            $controller->update($request(array_replace($data, ['category' => 'invalid'])), $holiday, $context);
+            $this->fail('Invalid holiday category was accepted.');
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            $this->assertSame(['Select Government holiday or Other holiday.'], $error->errors()['category']);
+        }
         try {
             $controller->store($request($data), $context);
             $this->fail('Duplicate date was accepted.');

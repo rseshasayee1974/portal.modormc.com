@@ -9,7 +9,20 @@ import AppLayout from '@/Layouts/AppLayout.vue';
 import ModuleSubTopNav from '@/Navigation/ModuleSubTopNav.vue';
 import { usePermissions } from '@/Composables/usePermissions';
 
+import BaseCard from '@/Components/Base/BaseCard.vue';
+import BaseInput from '@/Components/Base/BaseInput.vue';
+import BaseDatePicker from '@/Components/Base/BaseDatePicker.vue';
+import BaseSelect from '@/Components/Base/BaseSelect.vue';
+import BaseFormActions from '@/Components/Base/BaseFormActions.vue';
+import BaseDataTable from '@/Components/Base/BaseDataTable.vue';
+import BaseButton from '@/Components/Base/BaseButton.vue';
+import Column from 'primevue/column';
+
 defineProps({ holidays: Array });
+const categories = [
+    { label: 'Government holiday', value: 'government' },
+    { label: 'Other holiday', value: 'other' },
+];
 const { can } = usePermissions();
 const editing = ref(null);
 const form = useForm({ holiday_date: '', name: '', category: 'government' });
@@ -40,32 +53,58 @@ function remove(holiday) {
 <template>
     <AppLayout title="Holiday Setup">
         <template #header><ModuleSubTopNav /></template>
-        <main class="mx-auto max-w-5xl space-y-5 p-6">
-            <header class="flex items-center justify-between">
-                <h1 class="text-xl font-semibold">Holiday Setup</h1>
-                <Link v-if="can('ATTENDANCE.VIEW')" :href="route('attendances.index')" class="text-indigo-700">Attendance</Link>
-            </header>
-            <form v-if="editing ? can('HOLIDAY.UPDATE') : can('HOLIDAY.CREATE')" class="rounded-lg border bg-white p-4" @submit.prevent="save">
-                <div class="grid gap-4 sm:grid-cols-3">
-                    <label>Date<input v-model="form.holiday_date" type="date" required class="block w-full rounded border p-2" /></label>
-                    <label>Holiday name<input v-model="form.name" required maxlength="150" class="block w-full rounded border p-2" /></label>
-                    <label>Category<select v-model="form.category" class="block w-full rounded border p-2">
-                        <option value="government">Government holiday</option><option value="other">Other holiday</option>
-                    </select></label>
-                </div>
-                <p v-for="error in form.errors" :key="error" role="alert" class="text-sm text-red-700">{{ error }}</p>
-                <button :disabled="form.processing" class="mt-4 rounded bg-indigo-700 px-4 py-2 text-white">{{ editing ? 'Save changes' : 'Add holiday' }}</button>
-                <button v-if="editing" type="button" class="ml-3" @click="clear">Cancel</button>
-            </form>
-            <table class="w-full bg-white text-left text-sm">
-                <thead class="bg-slate-100"><tr><th class="p-3">Date</th><th>Holiday name</th><th>Category</th><th>Actions</th></tr></thead>
-                <tbody><tr v-for="holiday in holidays" :key="holiday.id" class="border-b">
-                    <td class="p-3">{{ holiday.holiday_date }}</td><td>{{ holiday.name }}</td>
-                    <td>{{ holiday.category === 'government' ? 'Government holiday' : 'Other holiday' }}</td>
-                    <td><button v-if="can('HOLIDAY.UPDATE')" class="mr-3 text-indigo-700" @click="edit(holiday)">Edit</button>
-                        <button v-if="can('HOLIDAY.DELETE')" class="text-red-700" @click="remove(holiday)">Remove</button></td>
-                </tr><tr v-if="!holidays.length"><td colspan="4" class="p-3">No holidays defined for this plant.</td></tr></tbody>
-            </table>
+        <main class="py-6">
+            <div class="mx-auto max-w-7xl space-y-6 px-4 sm:px-6 lg:px-8">
+                <BaseCard v-if="editing ? can('HOLIDAY.UPDATE') : can('HOLIDAY.CREATE')" class="text-sm">
+                    <template #header>
+                        <h2 class="font-semibold uppercase text-gray-800 dark:text-gray-100">
+                            {{ editing ? 'Edit holiday' : 'Add holiday' }}
+                        </h2>
+                    </template>
+                    <form class="space-y-6" @submit.prevent="save">
+                        <div class="grid grid-cols-1 gap-6 md:grid-cols-3">
+                            <BaseDatePicker v-model="form.holiday_date" label="Holiday date"
+                                placeholder="Select holiday date" required :auto-fill-on-submit="false"
+                                :error="form.errors.holiday_date" />
+                            <BaseInput v-model="form.name" label="Holiday name" maxlength="150"
+                                required :error="form.errors.name" />
+                            <BaseSelect v-model="form.category" label="Category" :options="categories"
+                                option-label="label" option-value="value" :filter="false" required :error="form.errors.category" />
+                        </div>
+                        <BaseFormActions :mode="editing ? 'update' : 'add'" :label="editing ? 'Update holiday' : 'Add holiday'"
+                            :cancel-label="editing ? 'Cancel' : 'Reset'" :loading="form.processing" @cancel="clear" />
+                    </form>
+                </BaseCard>
+                <BaseDataTable :value="holidays" data-key="id" heading="Holiday Setup" heading-icon="pi pi-calendar"
+                    show-search show-serial striped-rows paginator :rows="30" :global-filter-fields="['holiday_date', 'name', 'category']">
+                    <template #toolbar>
+                        <Link v-if="can('ATTENDANCE.VIEW')" :href="route('attendances.index')"
+                            class="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
+                            <i class="pi pi-calendar" aria-hidden="true"></i> Attendance
+                        </Link>
+                    </template>
+                    <Column field="holiday_date" header="Date" sortable />
+                    <Column field="name" header="Holiday name" sortable />
+                    <Column field="category" header="Category" sortable>
+                        <template #body="{ data }">
+                            {{ data.category === 'government' ? 'Government holiday' : 'Other holiday' }}
+                        </template>
+                    </Column>
+                    <Column v-if="can('HOLIDAY.UPDATE') || can('HOLIDAY.DELETE')" header="Actions">
+                        <template #body="{ data }">
+                            <div class="flex gap-2">
+                                <BaseButton v-if="can('HOLIDAY.UPDATE')" icon="pi pi-pencil" severity="info" text rounded
+                                    :aria-label="'Edit ' + data.name" @click="edit(data)" />
+                                <BaseButton v-if="can('HOLIDAY.DELETE')" icon="pi pi-trash" severity="danger" text rounded
+                                    :aria-label="'Remove ' + data.name" @click="remove(data)" />
+                            </div>
+                        </template>
+                    </Column>
+                    <template #empty>
+                        {{ holidays.length ? 'No matching holidays.' : 'No holidays defined for this plant.' }}
+                    </template>
+                </BaseDataTable>
+            </div>
         </main>
     </AppLayout>
 </template>
