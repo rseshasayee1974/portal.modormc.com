@@ -24,13 +24,14 @@ const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: '
                     <tr><th v-for="label in reportData.columns.headers" :key="label" class="p-2">{{ label }}</th></tr>
                 </thead>
                 <tbody>
-                    <tr v-for="invoice in reportData.transactions" :key="invoice.id" class="border-b">
+                    <tr v-for="invoice in reportData.transactions" :key="invoice.id" class="border-b"
+                        :class="{ 'bg-slate-50 font-semibold': invoice.is_subtotal }">
                         <td v-for="field in reportData.columns.fields" :key="field" class="p-2"
                             :class="{ 'text-right tabular-nums': field.endsWith('_amount') || field === 'days_overdue' }">
                             {{ field.endsWith('_amount') && invoice[field] != null ? currency.format(invoice[field]) : invoice[field] }}
                         </td>
                     </tr>
-                    <tr v-if="!reportData.transactions.length"><td :colspan="reportData.columns.fields.length" class="p-4 text-center">No open {{ reportData.outstanding_group === 'bill' ? 'bills' : reportData.outstanding_group === 'vendor' ? 'vendor balances' : 'invoices' }} as of this date.</td></tr>
+                    <tr v-if="!reportData.transactions.length"><td :colspan="reportData.columns.fields.length" class="p-4 text-center">No open {{ reportData.outstanding_group === 'bill' ? 'bills' : reportData.outstanding_group === 'vendor' ? 'vendor balances' : reportData.outstanding_group === 'sales_executive' ? 'customer balances' : 'invoices' }} as of this date.</td></tr>
                 </tbody>
                 <tfoot><tr class="font-semibold"><th :colspan="reportData.columns.fields.indexOf('balance_amount')" class="p-2">Total outstanding</th>
                     <td v-for="(amount, field) in reportData.columns.totals" :key="field" class="p-2 text-right tabular-nums">{{ currency.format(amount) }}</td>

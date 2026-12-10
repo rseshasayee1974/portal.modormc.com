@@ -304,6 +304,7 @@ const patronId = ref(null);
 const outstandingGroup = ref('customer');
 const viewingStatement = ref(false);
 const outstandingGroups = [
+    { label: 'Sales Executive Name', value: 'sales_executive' },
     { label: 'Customer-wise', value: 'customer' }, { label: 'Vendor-wise', value: 'vendor' },
     { label: 'Invoice-wise', value: 'invoice' }, { label: 'Bill-wise', value: 'bill' },
 ];
@@ -591,6 +592,7 @@ const isSupplierReport = computed(() => {
 });
 
 const patronLabel = computed(() => {
+    if (reportType.value === 'fuel_log') return 'Select Vendor';
     if (reportType.value === 'customer_outstanding') return 'Patron';
     if (reportType.value === 'invoice_wise_aging') return 'Patron (required)';
     if (reportType.value === 'expense') return 'Select Payee';
@@ -601,6 +603,7 @@ const patronLabel = computed(() => {
 });
 
 const patronPlaceholder = computed(() => {
+    if (reportType.value === 'fuel_log') return '-- All Vendors --';
     if (reportType.value === 'customer_outstanding') return 'All patrons';
     if (reportType.value === 'invoice_wise_aging') return 'Select a patron';
     if (reportType.value === 'expense') return '-- All Payees --';
@@ -612,9 +615,9 @@ const patronPlaceholder = computed(() => {
 
 const patronOptions = computed(() => {
     const list = (props.patrons || []).filter(patron => {
-        if (!['overall', 'customer_receipt_payment'].includes(reportType.value)) return true;
         const types = Array.isArray(patron.patron_type) ? patron.patron_type : [patron.patron_type];
-        return types.includes('Customer');
+        if (reportType.value === 'fuel_log') return types.includes('Vendor');
+        return !['overall', 'customer_receipt_payment'].includes(reportType.value) || types.includes('Customer');
     });
     if (reportType.value === 'invoice_wise_aging') return list;
     const allLabel = patronPlaceholder.value;
@@ -1495,7 +1498,7 @@ const shareEmail = () => {
                                             @change="viewingStatement = false" />
                                     </div>
                                     <!-- Patron / Customer Dropdown -->
-                                    <div v-if="['expense', 'credit_debit_note_register', 'customer_receipt_payment', 'overall', 'ledger', 'patron', 'sales', 'purchase', 'inventory_inward', 'stock_out', 'payment', 'receipt', 'sales_register', 'purchase_register', 'tds_certificate', 'customer_consolidated', 'customer_outstanding', 'invoice_wise_aging', 'product_consolidated', 'truck_consolidated', 'site_consolidated', 'payment_mode_consolidated', 'cancelled_dispatch', 'deleted', 'deleted_report'].includes(reportType)"
+                                    <div v-if="['fuel_log', 'expense', 'credit_debit_note_register', 'customer_receipt_payment', 'overall', 'ledger', 'patron', 'sales', 'purchase', 'inventory_inward', 'stock_out', 'payment', 'receipt', 'sales_register', 'purchase_register', 'tds_certificate', 'customer_consolidated', 'customer_outstanding', 'invoice_wise_aging', 'product_consolidated', 'truck_consolidated', 'site_consolidated', 'payment_mode_consolidated', 'cancelled_dispatch', 'deleted', 'deleted_report'].includes(reportType)"
                                         class="lg:col-span-1">
                                         <span class="text-[11px] font-bold text-slate-500 block mb-1">
                                             {{ patronLabel }}

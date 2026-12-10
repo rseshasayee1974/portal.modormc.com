@@ -147,7 +147,7 @@ class ReportController extends Controller
         $this->authorizeReport($type, $isExport ? 'export' : 'view', $request->all());
         if ($type === 'customer_outstanding' && $request->filled('outstanding_group')) {
             $request->validate([
-                'outstanding_group' => 'in:customer,vendor,invoice,bill',
+                'outstanding_group' => 'in:customer,vendor,invoice,bill,sales_executive',
                 'end_date' => 'nullable|date',
                 'patron_id' => ['nullable', 'integer', Rule::exists('mm_patrons', 'id')->where('plant_id', session('active_plant_id'))->whereNull('deleted_at')],
             ]);

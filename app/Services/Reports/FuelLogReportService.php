@@ -27,7 +27,7 @@ class FuelLogReportService implements ReportServiceInterface
             ->whereBetween('log_date', [$params['start'], $params['end']])
             ->with(['machine:id,registration', 'driver:id,first_name,last_name', 'vendor:id,legal_name', 'invoice:id,prefix,invoice_number'])
             ->orderBy('log_date')->orderBy('id');
-        foreach (['truck_id' => 'machine_id', 'driver_id' => 'driver_id'] as $filter => $column) {
+        foreach (['truck_id' => 'machine_id', 'driver_id' => 'driver_id', 'patron_id' => 'vendor_id'] as $filter => $column) {
             if (!empty($params[$filter])) $query->where($column, $params[$filter]);
         }
         $rows = $query->get()->map(fn (FuelLog $log) => [

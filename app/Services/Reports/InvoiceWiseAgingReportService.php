@@ -41,7 +41,10 @@ class InvoiceWiseAgingReportService implements ReportServiceInterface
             'days_overdue' => 'Days Overdue', 'total_amount' => 'Invoice Amount',
             'paid_amount' => 'Allocated Amount', 'balance_amount' => 'Outstanding',
         ];
-        if ($group === 'vendor') {
+        if ($group === 'sales_executive') {
+            $columns = ['sales_executive_name' => 'Sales Executive Name', 'customer_name' => 'Customer', 'balance_amount' => 'Outstanding'];
+            $buckets = [];
+        } elseif ($group === 'vendor') {
             $columns = ['customer_name' => 'Vendor', 'total_amount' => 'Billed Amount', 'balance_amount' => 'Outstanding'];
         } elseif ($group !== null) {
             $bill = $group === 'bill';
@@ -69,7 +72,7 @@ class InvoiceWiseAgingReportService implements ReportServiceInterface
                 $rows[] = $row;
             }
         }
-        $documents = $group === 'vendor' ? [] : $summary['open_invoices'];
+        $documents = in_array($group, ['vendor', 'sales_executive'], true) ? [] : $summary['open_invoices'];
         if ($group === 'bill' || $group === 'invoice') {
             $documents = collect($documents)->sortBy([['customer_name', 'asc'], ['customer_id', 'asc'], ['raw_date', 'asc'], ['id', 'asc']]);
         }
@@ -80,6 +83,25 @@ class InvoiceWiseAgingReportService implements ReportServiceInterface
         }
         foreach (array_keys($totals) as $field) {
             $totals[$field] = array_sum(array_column($rows, $field));
+        }
+        if ($group === 'sales_executive') {
+            $groups = collect($summary['customer_summary'])
+                ->sortBy([['sales_executive_name', 'asc'], ['sales_executive_id', 'asc'], ['customer_name', 'asc']])
+                ->groupBy(fn ($customer) => $customer['sales_executive_id'] ?? 'unassigned');
+            foreach ($groups as $executiveId => $customers) {
+                $name = $customers->first()['sales_executive_name'];
+                foreach ($customers as $customer) {
+                    $rows[] = [
+                        'id' => $customer['customer_id'], 'sales_executive_name' => $name,
+                        'customer_name' => $customer['customer_name'], 'balance_amount' => $customer['total_outstanding'],
+                    ];
+                }
+                $rows[] = [
+                    'id' => 'subtotal-'.$executiveId, 'is_subtotal' => true, 'sales_executive_name' => $name,
+                    'customer_name' => 'Subtotal', 'balance_amount' => round($customers->sum('total_outstanding'), 2),
+                ];
+            }
+            $totals['balance_amount'] = $summary['total_outstanding_amount'];
         }
 
         return [

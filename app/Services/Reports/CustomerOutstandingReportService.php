@@ -57,13 +57,13 @@ class CustomerOutstandingReportService implements ReportServiceInterface
 
         $group = $params['outstanding_group'] ?? null;
         if ($group !== null) {
-            abort_unless($plantId && in_array($group, ['customer', 'vendor', 'invoice', 'bill'], true), 422);
+            abort_unless($plantId && in_array($group, ['customer', 'vendor', 'invoice', 'bill', 'sales_executive'], true), 422);
             if ($patronId !== null) {
                 validator($params, ['patron_id' => InvoiceWiseAgingReportService::patronRules($plantId)])->validate();
             }
             $asOf = Carbon::parse($end ?? now())->startOfDay();
             $vendor = in_array($group, ['vendor', 'bill'], true);
-            $summary = $this->agingSummary($plantId, $patronId, null, $asOf->toDateString(), $asOf, $vendor ? 'purchase' : 'sale');
+            $summary = $this->agingSummary($plantId, $patronId, null, $asOf->toDateString(), $asOf, $vendor ? 'purchase' : 'sale', $group === 'sales_executive');
             if ($group === 'customer') {
                 return $summary;
             }
@@ -77,7 +77,7 @@ class CustomerOutstandingReportService implements ReportServiceInterface
         return $this->agingSummary($plantId, null, $start, $end, now()->startOfDay());
     }
 
-    public function agingSummary(?int $plantId, ?int $patronId, ?string $start, ?string $end, Carbon $today, ?string $side = null): array
+    public function agingSummary(?int $plantId, ?int $patronId, ?string $start, ?string $end, Carbon $today, ?string $side = null, bool $includeSalesExecutive = false): array
     {
         $invoiceQuery = $this->commercialDocumentQuery($plantId);
 
@@ -175,6 +175,8 @@ class CustomerOutstandingReportService implements ReportServiceInterface
 
         // 4. Load Customer Master Details (whereNull('deleted_at'))
         $allPatrons = Patron::with(['contacts:id,patron_id,name,mobile,alt_mobile,landline,email,is_primary'])
+            ->when($includeSalesExecutive, fn ($q) => $q->with(['salesExecutive' => fn ($personnel) => $personnel
+                ->where('plant_id', $plantId)->select('id', 'first_name', 'last_name')]))
             ->whereNull('deleted_at')
             ->when($plantId, fn ($q) => $q->where('plant_id', $plantId))
             ->whereIn('id', $allPatronIds)
@@ -408,6 +410,10 @@ class CustomerOutstandingReportService implements ReportServiceInterface
             }
 
             $customersList[] = [
+                ...($includeSalesExecutive ? [
+                    'sales_executive_id' => $partner?->salesExecutive?->id,
+                    'sales_executive_name' => $partner?->salesExecutive?->full_name ?: 'Unassigned',
+                ] : []),
                 'customer_id'         => $partner?->id ?? $cId,
                 'customer_code'       => $customerCode,
                 'customer_name'       => $customerName,

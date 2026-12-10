@@ -118,6 +118,30 @@ class PatronStatementBillTest extends TestCase
         }
     }
 
+    public function test_sales_executive_group_subtotals_include_unassigned_customers(): void
+    {
+        $executive = \App\Models\Personnel::factory()->create([
+            'plant_id' => $this->plant->id, 'first_name' => 'Anita', 'last_name' => 'Rao',
+        ]);
+        foreach ([['Alpha', 125, $executive->id], ['Beta', 75, $executive->id], ['Gamma', 50, null]] as [$name, $amount, $executiveId]) {
+            $customer = Patron::factory()->create([
+                'plant_id' => $this->plant->id, 'legal_name' => $name, 'sales_executive_id' => $executiveId,
+            ]);
+            Invoice::withoutEvents(fn () => Invoice::factory()->create([
+                'plant_id' => $this->plant->id, 'partner_id' => $customer->id, 'invoice_type' => 'Invoice',
+                'invoice_date' => '2026-10-01', 'total_amount' => $amount, 'status' => Invoice::STATUS_APPROVED,
+            ]));
+        }
+        $data = app(CustomerOutstandingReportService::class)->generate([
+            'plant_id' => $this->plant->id, 'end' => '2026-10-21', 'outstanding_group' => 'sales_executive',
+        ]);
+        $rows = $data['transactions'];
+        $this->assertSame(['Alpha', 'Beta', 'Subtotal', 'Gamma', 'Subtotal'], array_column($rows, 'customer_name'));
+        $this->assertSame(['Anita Rao', 'Anita Rao', 'Anita Rao', 'Unassigned', 'Unassigned'], array_column($rows, 'sales_executive_name'));
+        $this->assertEquals([125, 75, 200, 50, 50], array_column($rows, 'balance_amount'));
+        $this->assertEquals(250, $data['columns']['totals']['balance_amount']);
+    }
+
     private function statement(string $start = '2026-10-07'): array
     {
         return app(CustomerOutstandingReportService::class)->generateSinglePatronStatement(

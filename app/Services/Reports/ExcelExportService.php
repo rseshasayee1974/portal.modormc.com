@@ -975,7 +975,7 @@ class ExcelExportService
                     ];
                 }
             } elseif ($type === 'invoice_wise_aging' || ($type === 'customer_outstanding' && !empty($data['outstanding_group']))) {
-                $heading = empty($data['outstanding_group']) ? 'Invoice-wise Aging' : ucfirst($data['outstanding_group']).'-wise Outstanding';
+                $heading = empty($data['outstanding_group']) ? 'Invoice-wise Aging' : ucwords(str_replace('_', ' ', $data['outstanding_group'])).'-wise Outstanding';
                 $title = $heading.' - '.$data['patron_name'];
                 $period = 'As of '.$data['as_of'];
                 $headersList = $data['columns']['headers'];

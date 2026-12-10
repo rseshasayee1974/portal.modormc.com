@@ -156,6 +156,11 @@ class Patron extends Model
         $this->attributes['legal_name'] = $value;
     }
 
+    public function salesExecutive()
+    {
+        return $this->belongsTo(Personnel::class, 'sales_executive_id');
+    }
+
     /**
      * Get the entity associated with the patron.
      */
