@@ -119,9 +119,9 @@ class UserController extends Controller
                 ? $roles->reject(fn ($role) => $role->grantsSystemAccess())->map($option)->values()
                 : $userGroups;
 
-            $createPlants = $context->assignmentPlants($user)->orderBy('name')->get(['id', 'name', 'entity_id'])->map(fn($p) => [
+            $createPlants = $context->assignmentPlants($user)->orderBy('name')->orderBy('code')->get(['id', 'name', 'code', 'entity_id'])->map(fn($p) => [
                 'value' => $p->id,
-                'label' => $p->name,
+                'label' => filled($p->code) ? "{$p->name} ({$p->code})" : $p->name,
                 'entity_id' => $p->entity_id
             ]);
             $plants = $createPlants->where('value', $activePlantId)->values();
