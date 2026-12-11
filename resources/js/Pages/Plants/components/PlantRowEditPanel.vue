@@ -8,6 +8,7 @@ const props = defineProps<{
     form: any;
     entities: any[];
     addressTypes: any[];
+    bankAccountTypes: { id: number; type: string }[];
     contactTypes: any[];
     states: any[];
     canEditIdentityOnUpdate?: boolean;
@@ -45,6 +46,7 @@ const emit = defineEmits(['submit', 'cancel']);
                     :form="form"
                     :entities="entities"
                     :addressTypes="addressTypes"
+                    :bankAccountTypes="bankAccountTypes"
                     :contactTypes="contactTypes"
                     :states="states"
                     :errors="errors"

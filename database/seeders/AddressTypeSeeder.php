@@ -28,5 +28,8 @@ class AddressTypeSeeder extends Seeder
                 AddressType::create(['type' => $type]);
             }
         }
+        foreach (['Default', 'Billing', 'Office', 'Branch'] as $type) {
+            AddressType::firstOrCreate(['type' => $type]);
+        }
     }
 }

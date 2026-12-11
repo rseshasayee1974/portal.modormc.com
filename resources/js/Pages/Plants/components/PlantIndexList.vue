@@ -19,6 +19,7 @@ const props = defineProps<{
     editForm: any;
     entities: any[];
     addressTypes: any[];
+    bankAccountTypes: { id: number; type: string }[];
     contactTypes: any[];
     states: any[];
     errors?: any;
@@ -199,6 +200,7 @@ const onRowClick = (event: any) => {
                 :form="editForm"
                 :entities="entities"
                 :address-types="addressTypes"
+                :bank-account-types="bankAccountTypes"
                 :contact-types="contactTypes"
                 :states="states"
                 :errors="errors"

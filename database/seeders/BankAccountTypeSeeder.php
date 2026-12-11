@@ -9,8 +9,8 @@ class BankAccountTypeSeeder extends Seeder
 {
     public function run(): void
     {
-        if (BankAccountType::count() === 0) {
-            BankAccountType::factory()->count(10)->create();
+        foreach (['Current', 'Savings', 'Cash Credit', 'Overdraft', 'Default', 'Secondary'] as $type) {
+            BankAccountType::withTrashed()->firstOrCreate(['type' => $type]);
         }
     }
 }

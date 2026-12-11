@@ -20,6 +20,8 @@ class UpdatePlantRequest extends StorePlantRequest
     public function rules(): array
     {
         return [
+            ...$this->bankRules(),
+            ...$this->addressListRules(),
             'entity_id' => ['required', 'exists:mm_entities,id'],
             'code' => ['required', 'string', 'max:255', \Illuminate\Validation\Rule::unique('mm_plants')->ignore($this->route('plant'))],
             'name' => ['required', 'string', 'max:255'],

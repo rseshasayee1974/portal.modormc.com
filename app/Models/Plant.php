@@ -11,7 +11,7 @@ class Plant extends Model
         use HasFactory, SoftDeletes, TracksModelChanges;
     protected $table = 'mm_plants';
     public const CREDENTIAL_FIELDS = ['scheduler_api_token', 'scheduler_client_secret', 'einvoice_secret', 'ewaybill_secret'];
-    protected $hidden = self::CREDENTIAL_FIELDS;
+    protected $hidden = [...self::CREDENTIAL_FIELDS, 'bankAccounts'];
     protected $fillable = [
         'entity_id',
         'code',
@@ -60,9 +60,15 @@ class Plant extends Model
         return $this->belongsTo(Entity::class, 'entity_id');
     }
 
+    public function bankAccounts()
+    {
+        return $this->hasMany(PlantBankAccount::class, 'plant_id')->orderByDesc('is_primary')->orderBy('id');
+    }
+
     public function addresses()
     {
-        return $this->morphToMany(Address::class, 'addressable', 'mm_address_relation');
+        return $this->morphToMany(Address::class, 'addressable', 'mm_address_relation')
+            ->orderByDesc('mm_addresses.is_primary')->orderBy('mm_addresses.id');
     }
 
     public function contacts()

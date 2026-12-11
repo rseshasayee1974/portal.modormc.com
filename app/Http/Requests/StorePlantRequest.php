@@ -22,6 +22,8 @@ class StorePlantRequest extends FormRequest
     public function rules(): array
     {
         return [
+            ...$this->bankRules(),
+            ...$this->addressListRules(),
             'entity_id' => ['required', 'exists:mm_entities,id'],
             'code' => ['required', 'string', 'max:255', 'unique:mm_plants,code'],
             'name' => ['required', 'string', 'max:255'],
@@ -70,6 +72,56 @@ class StorePlantRequest extends FormRequest
             'contact.mobile' => ['required_with:contact.name', 'nullable', 'string', 'regex:/^[0-9]{10}$/'],
             'contact.alt_mobile' => ['nullable', 'string', 'regex:/^[0-9]{10}$/'],
             'contact.landline' => ['nullable', 'string', 'max:20'],
+        ];
+    }
+
+    protected function addressListRules(): array
+    {
+        return [
+            'addresses' => ['sometimes', 'array'],
+            'addresses.*.id' => ['nullable', 'integer', 'distinct'],
+            'addresses.*.address_type_id' => ['required', 'integer', 'exists:mm_address_types,id'],
+            'addresses.*.line_1' => ['required', 'string', 'max:200'],
+            'addresses.*.line_2' => ['nullable', 'string', 'max:200'],
+            'addresses.*.city' => ['required', 'string', 'max:150'],
+            'addresses.*.state_id' => ['required', 'integer', 'exists:mm_state_codes,id'],
+            'addresses.*.zipcode' => ['required', 'string', 'regex:/^[0-9]{6}$/'],
+            'addresses.*.landmark' => ['nullable', 'string', 'max:191'],
+            'removed_address_ids' => ['sometimes', 'array'],
+            'removed_address_ids.*' => ['required', 'integer', 'distinct'],
+        ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        // Older plant forms submit a single account in top-level fields.
+        $fields = $this->only(['bank_name', 'bank_account_name', 'bank_account_number', 'bank_branch', 'ifsc_code']);
+        if (!$fields || $this->hasAny(['bank_accounts', 'removed_bank_ids'])) {
+            return;
+        }
+        $plant = $this->route('plant');
+        $id = $plant instanceof \App\Models\Plant ? $plant->bankAccounts()->value('id') : null;
+        if (collect($fields)->contains(fn ($value) => filled($value))) {
+            $this->merge(['bank_accounts' => [array_merge($fields, ['id' => $id, 'is_primary' => true])]]);
+        } elseif ($id) {
+            $this->merge(['removed_bank_ids' => [$id]]);
+        }
+    }
+
+    protected function bankRules(): array
+    {
+        return [
+            'bank_accounts' => ['sometimes', 'array'],
+            'bank_accounts.*.id' => ['nullable', 'integer', 'distinct'],
+            'bank_accounts.*.account_type' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('mm_bank_account_types', 'id')->whereNull('deleted_at')],
+            'bank_accounts.*.bank_name' => ['required', 'string', 'max:255'],
+            'bank_accounts.*.bank_account_name' => ['nullable', 'string', 'max:255'],
+            'bank_accounts.*.bank_account_number' => ['nullable', 'string', 'max:64'],
+            'bank_accounts.*.bank_branch' => ['nullable', 'string', 'max:255'],
+            'bank_accounts.*.ifsc_code' => ['nullable', 'string', 'regex:/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/'],
+            'bank_accounts.*.is_primary' => ['sometimes', 'boolean'],
+            'removed_bank_ids' => ['sometimes', 'array'],
+            'removed_bank_ids.*' => ['required', 'integer', 'distinct'],
         ];
     }
 

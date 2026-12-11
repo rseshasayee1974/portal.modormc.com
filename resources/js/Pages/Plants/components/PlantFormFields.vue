@@ -3,7 +3,7 @@ import BaseInput from '@/Components/Base/BaseInput.vue';
 import BaseInputNumber from '@/Components/Base/BaseInputNumber.vue';
 import BaseSelect from '@/Components/Base/BaseSelect.vue';
 import ToggleSwitch from 'primevue/toggleswitch';
-import { BuildingOffice2Icon, MapPinIcon, PhoneIcon, LinkIcon } from '@heroicons/vue/24/outline';
+import { BuildingLibraryIcon, BuildingOffice2Icon, MapPinIcon, PhoneIcon, LinkIcon } from '@heroicons/vue/24/outline';
 import { computed, ref } from 'vue';
 import AddressDetails from '@/Components/AddressDetails.vue';
 
@@ -11,6 +11,7 @@ const props = defineProps<{
     form: any;
     entities: any[];
     addressTypes: any[];
+    bankAccountTypes: { id: number; type: string }[];
     contactTypes: any[];
     states: any[];
     errors?: any;
@@ -18,8 +19,35 @@ const props = defineProps<{
     canEditIdentityOnUpdate?: boolean;
 }>();
 
-const activeTab = ref<'basic' | 'location' | 'contact' | 'integration'>('basic');
+const activeTab = ref<'basic' | 'location' | 'contact' | 'bank' | 'integration'>('basic');
 const isEditMode = computed(() => Boolean(props.plantId));
+let nextAddressKey = 0;
+let nextBankKey = 0;
+const addBank = () => {
+    props.form.bank_accounts.push({
+        key: 'bank-' + ++nextBankKey, account_type: null, bank_name: '', bank_account_name: '', bank_account_number: '',
+        bank_branch: '', ifsc_code: '', is_primary: !props.form.bank_accounts.length,
+    });
+};
+const setPrimaryBank = (index: number) => {
+    props.form.bank_accounts.forEach((bank: any, i: number) => { bank.is_primary = i === index; });
+};
+const removeBank = (index: number) => {
+    const [bank] = props.form.bank_accounts.splice(index, 1);
+    if (bank.id) props.form.removed_bank_ids.push(bank.id);
+    if (bank.is_primary) setPrimaryBank(0);
+};
+const addAddress = () => {
+    const defaultType = props.addressTypes.find(type => type.type === 'Default');
+    props.form.addresses.push({
+        key: 'new-' + ++nextAddressKey, address_type_id: props.form.addresses.length ? null : defaultType?.id,
+        line_1: '', line_2: '', city: '', state_id: null, zipcode: '', landmark: '',
+    });
+};
+const removeAddress = (index: number) => {
+    const [address] = props.form.addresses.splice(index, 1);
+    if (address.id) props.form.removed_address_ids.push(address.id);
+};
 
 const logoPreview = computed(() => {
     if (props.form.logo && props.form.logo instanceof File) {
@@ -68,12 +96,13 @@ const upiQrPreview = computed(() => {
 <template>
     <div class="flex flex-col gap-6">
         <!-- Tab Pills -->
-        <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 rounded-xl p-1 w-fit">
+        <div class="flex flex-wrap items-center gap-1 bg-slate-100 dark:bg-slate-900 rounded-xl p-1 w-fit">
             <button
                 v-for="tab in [
                     { key: 'basic', label: 'General Info', icon: BuildingOffice2Icon },
                     { key: 'location', label: 'Location Details', icon: MapPinIcon },
                     { key: 'contact', label: 'Contact Person', icon: PhoneIcon },
+                    { key: 'bank', label: 'Bank Details', icon: BuildingLibraryIcon },
                     { key: 'integration', label: 'API Integrations', icon: LinkIcon },
                 ]"
                 :key="tab.key"
@@ -262,25 +291,21 @@ const upiQrPreview = computed(() => {
 
             <!-- TAB: Location -->
             <div v-show="activeTab === 'location'" class="grid grid-cols-1 md:grid-cols-12 gap-5 animate-in fade-in slide-in-from-top-1 duration-300">
-                <!-- Address Type -->
-                <div class="md:col-span-2 flex flex-col gap-1.5">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Address Type</label>
-                    <BaseSelect
-                        v-model="form.address.address_type_id"
-                        :options="addressTypes"
-                        optionLabel="type"
-                        optionValue="id"
-                        placeholder="Address Type"
-                        :class="{'p-invalid': errors?.['address.address_type_id']}"
-                        class="!w-full !rounded-md !border-slate-200 font-medium text-sm"
-                    />
-                    <small v-if="errors?.['address.address_type_id']" class="p-error px-1">{{ errors['address.address_type_id'][0] }}</small>
+                <div v-for="(address, index) in form.addresses" :key="address.id ?? address.key"
+                    class="col-span-full space-y-4 rounded-lg border border-slate-200 p-4">
+                    <div class="flex items-end justify-between gap-4">
+                        <BaseSelect v-model="address.address_type_id" :options="addressTypes" optionLabel="type"
+                            optionValue="id" label="Address Type" placeholder="Select type" required
+                            :error="errors?.[`addresses.${index}.address_type_id`]" />
+                        <button type="button" class="text-sm text-red-700" @click="removeAddress(index)">Remove address</button>
+                    </div>
+                    <AddressDetails match-case-insensitively :states="states" stateLabel="state_name" stateValue="id"
+                        :errors="errors" :errorPrefix="`addresses.${index}.`" v-model:state="address.state_id"
+                        v-model:city="address.city" v-model:zipcode="address.zipcode"
+                        v-model:line1="address.line_1" v-model:line2="address.line_2" />
                 </div>
-
-                <AddressDetails match-case-insensitively class="col-span-full" :states="states" stateLabel="state_name" stateValue="id"
-                    :errors="errors" errorPrefix="address." v-model:state="form.address.state_id"
-                    v-model:city="form.address.city" v-model:zipcode="form.address.zipcode"
-                    v-model:line1="form.address.line_1" v-model:line2="form.address.line_2" />
+                <button type="button" class="col-span-full justify-self-start text-sm font-semibold text-indigo-700"
+                    @click="addAddress">+ Add address</button>
 
                 <!-- Latitude & Longitude -->
                 <div class="md:col-span-4">
@@ -365,7 +390,25 @@ const upiQrPreview = computed(() => {
                 </div>
             </div>
 
-            <!-- TAB: Integration -->
+            <div v-show="activeTab === 'bank'" class="space-y-4">
+                <div v-for="(bank, index) in form.bank_accounts" :key="bank.id ?? bank.key"
+                    class="grid grid-cols-1 gap-4 rounded-lg border border-slate-200 p-4 md:grid-cols-3">
+                    <div class="col-span-full flex items-center justify-between">
+                        <label class="flex items-center gap-2 text-sm"><input type="radio" name="primary_bank"
+                            :checked="bank.is_primary" @change="setPrimaryBank(index)" /> Primary account</label>
+                        <button type="button" class="text-sm text-red-700" @click="removeBank(index)">Remove account</button>
+                    </div>
+                    <BaseSelect v-model="bank.account_type" label="Account Type" :options="bankAccountTypes" optionLabel="type"
+                        optionValue="id" placeholder="Select account type" showClear :error="errors?.[`bank_accounts.${index}.account_type`]" />
+                    <BaseInput v-model="bank.bank_name" label="Bank Name" :error="errors?.[`bank_accounts.${index}.bank_name`]" />
+                    <BaseInput v-model="bank.bank_account_name" label="Account Holder Name" :error="errors?.[`bank_accounts.${index}.bank_account_name`]" />
+                    <BaseInput v-model="bank.bank_account_number" label="Account Number" :error="errors?.[`bank_accounts.${index}.bank_account_number`]" />
+                    <BaseInput v-model="bank.bank_branch" label="Branch" :error="errors?.[`bank_accounts.${index}.bank_branch`]" />
+                    <BaseInput v-model="bank.ifsc_code" label="IFSC Code" :error="errors?.[`bank_accounts.${index}.ifsc_code`]" />
+                </div>
+                <button type="button" class="text-sm font-semibold text-indigo-700" @click="addBank">+ Add bank account</button>
+            </div>
+
             <div v-show="activeTab === 'integration'" class="grid grid-cols-1 md:grid-cols-12 gap-5 animate-in fade-in slide-in-from-top-1 duration-300">
                 <div class="col-span-12">
                     <h3 class="text-sm font-bold text-slate-800 border-b border-slate-200 pb-2">Scheduler API Configuration</h3>

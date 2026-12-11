@@ -15,6 +15,7 @@ const props = defineProps<{
     filters: any;
     entities: any[];
     addressTypes: any[];
+    bankAccountTypes: { id: number; type: string }[];
     contactTypes: any[];
     states: any[];
 }>();
@@ -37,6 +38,8 @@ const blankForm = () => ({
     mobile_number: '',
     plant_type: '',
     gstin: '',
+    bank_accounts: [] as any[],
+    removed_bank_ids: [] as number[],
     latitude: '',
     longitude: '',
     is_main: false,
@@ -55,12 +58,8 @@ const blankForm = () => ({
     seal_sign: null as File | null,
     upi_qr_path: null as string | null,
     upi_qr: null as File | null,
-    address: {
-        address_type_id: props.addressTypes?.[0]?.id ?? null,
-        line_1: '', line_2: '', city: '',
-        state_id: null,
-        zipcode: '', landmark: '',
-    },
+    addresses: [] as any[],
+    removed_address_ids: [] as number[],
     contact: {
         contact_type_id: props.contactTypes?.[0]?.id ?? null,
         name: '', email: '', mobile: '', alt_mobile: '', landline: '',
@@ -83,7 +82,6 @@ const resetEditForm = () => {
 };
 
 const populatePlantForm = (form: any, plant: any) => {
-    const address = plant.addresses?.[0] || {};
     const contact = plant.contacts?.[0] || {};
     
     form.entity_id = plant.entity_id;
@@ -94,6 +92,8 @@ const populatePlantForm = (form: any, plant: any) => {
     form.mobile_number = plant.mobile_number || '';
     form.plant_type = plant.plant_type || '';
     form.gstin = plant.gstin || '';
+    form.bank_accounts = (plant.bank_accounts ?? []).map((account: any) => ({ ...account }));
+    form.removed_bank_ids = [];
     form.latitude = plant.latitude || '';
     form.longitude = plant.longitude || '';
     form.is_main = Boolean(plant.is_main);
@@ -114,15 +114,9 @@ const populatePlantForm = (form: any, plant: any) => {
     form.upi_qr_path = plant.upi_qr_path || null;
     form.upi_qr = null;
     
-    form.address = {
-        address_type_id: address.address_type_id || (props.addressTypes?.[0]?.id ?? null),
-        line_1: address.line_1 || '',
-        line_2: address.line_2 || '',
-        city: address.city || '',
-        state_id: address.state_id || null,
-        zipcode: address.zipcode || '',
-        landmark: address.landmark || '',
-    };
+    form.addresses = (plant.addresses ?? []).map(({ id, address_type_id, line_1, line_2, city, state_id, zipcode, landmark }) =>
+        ({ id, address_type_id, line_1, line_2, city, state_id, zipcode, landmark }));
+    form.removed_address_ids = [];
     
     form.contact = {
         contact_type_id: contact.contact_type_id || (props.contactTypes?.[0]?.id ?? null),
@@ -351,6 +345,7 @@ const handleSort = (event: any) => {
                         :form="createForm"
                         :entities="entities"
                         :address-types="addressTypes"
+                        :bank-account-types="bankAccountTypes"
                         :contact-types="contactTypes"
                         :states="states"
                         :errors="createForm.errors"
@@ -369,6 +364,7 @@ const handleSort = (event: any) => {
                         :edit-form="editForm"
                         :entities="entities"
                         :address-types="addressTypes"
+                        :bank-account-types="bankAccountTypes"
                         :contact-types="contactTypes"
                         :states="states"
                         :errors="editForm.errors"

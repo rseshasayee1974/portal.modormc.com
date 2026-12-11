@@ -7,6 +7,7 @@ const props = defineProps<{
     form: any;
     entities: any[];
     addressTypes: any[];
+    bankAccountTypes: { id: number; type: string }[];
     contactTypes: any[];
     states: any[];
     errors?: any;
@@ -37,6 +38,7 @@ const emit = defineEmits(['submit', 'reset']);
                 :form="form"
                 :entities="entities"
                 :addressTypes="addressTypes"
+                :bankAccountTypes="bankAccountTypes"
                 :contactTypes="contactTypes"
                 :states="states"
                 :errors="errors"

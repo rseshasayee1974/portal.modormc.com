@@ -50,7 +50,7 @@ class PlantController extends Controller
         $query = Plant::query()
             ->whereIn('entity_id', $allowedEntityIds)
             ->when(!$canViewAllPlants, fn ($plants) => $plants->where('entity_id', (int) session('active_entity_id')))
-            ->with(['addresses.addressType', 'addresses.state', 'contacts.contactType', 'entity:id,legal_name']);
+            ->with(['addresses.addressType', 'addresses.state', 'contacts.contactType', 'entity:id,legal_name', 'bankAccounts']);
 
         if ($isSuperUser) {
             $query->withTrashed();
@@ -67,6 +67,7 @@ class PlantController extends Controller
         $sortDirection = $request->input('sort_direction', 'desc');
         
         $plants = $query->orderBy($sortField, $sortDirection)->paginate(10)->withQueryString();
+        $plants->getCollection()->makeVisible('bankAccounts');
 
         $entities = Entity::getAllowedEntities($allowedEntityIds);
         return Inertia::render('Plants/Index', [
@@ -74,6 +75,7 @@ class PlantController extends Controller
             'filters' => $request->only(['search', 'sort_field', 'sort_direction']),
             'entities' => $entities,
             'addressTypes' => AddressType::all(['id', 'type']),
+            'bankAccountTypes' => \App\Models\BankAccountType::orderBy('type')->get(['id', 'type']),
             'contactTypes' => ContactType::all(['id', 'type']),
             'states' => StateCodesDropdown('India'),
         ]);
@@ -118,9 +120,12 @@ class PlantController extends Controller
             }
 
             $plant = Plant::create($validated);
+            $this->saveBankAccounts($plant, $validated);
 
             // Handle Address
-            if ($request->anyFilled(['address.line_1', 'address.line_2', 'address.city', 'address.zipcode'])) {
+            if (isset($validated['addresses'])) {
+                $this->saveAddresses($plant, $validated['addresses'], []);
+            } elseif ($request->anyFilled(['address.line_1', 'address.line_2', 'address.city', 'address.zipcode'])) {
                 $addressData = $validated['address'];
                 $addressData['plant_id'] = $plant->id;
                 $addressData['is_primary'] = true;
@@ -211,9 +216,12 @@ class PlantController extends Controller
             }
 
             $plant->update($updatableFields);
+            $this->saveBankAccounts($plant, $validated);
 
             // Handle Address
-            if ($request->anyFilled(['address.line_1', 'address.line_2', 'address.city', 'address.zipcode'])) {
+            if (isset($validated['addresses']) || isset($validated['removed_address_ids'])) {
+                $this->saveAddresses($plant, $validated['addresses'] ?? [], $validated['removed_address_ids'] ?? []);
+            } elseif ($request->anyFilled(['address.line_1', 'address.line_2', 'address.city', 'address.zipcode'])) {
                 $addressData = $validated['address'];
                 $addressData['plant_id'] = $plant->id;
                 $address = $plant->addresses()->first();
@@ -253,6 +261,72 @@ class PlantController extends Controller
 
             return redirect()->back()->with('success', 'Plant updated successfully.');
         });
+    }
+
+    private function saveBankAccounts(Plant $plant, array $data): void
+    {
+        if (!isset($data['bank_accounts']) && !isset($data['removed_bank_ids'])) {
+            return;
+        }
+        Plant::withTrashed()->whereKey($plant->id)->lockForUpdate()->firstOrFail();
+        $accounts = $plant->bankAccounts()->lockForUpdate()->get()->keyBy('id');
+        $removed = $data['removed_bank_ids'] ?? [];
+        $primary = null;
+        foreach ($data['bank_accounts'] ?? [] as $index => $fields) {
+            if (!empty($fields['id'])) {
+                $account = $accounts->get($fields['id']);
+                if (!$account || in_array($account->id, $removed)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(["bank_accounts.$index.id" => 'Reload the plant to edit this account.']);
+                }
+            } else {
+                $account = $plant->bankAccounts()->make();
+            }
+            $selected = !empty($fields['is_primary']);
+            unset($fields['id'], $fields['is_primary']);
+            $account->fill($fields)->save();
+            if ($selected) {
+                if ($primary !== null) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(["bank_accounts.$index.is_primary" => 'Choose one primary bank account.']);
+                }
+                $primary = $account->id;
+            }
+        }
+        $plant->bankAccounts()->whereKey($removed)->delete();
+        $primary ??= $plant->bankAccounts()->value('id');
+        if ($primary !== null) {
+            $plant->bankAccounts()->where('id', '!=', $primary)->where('is_primary', true)->update(['is_primary' => false]);
+            $plant->bankAccounts()->whereKey($primary)->update(['is_primary' => true]);
+        }
+    }
+
+    private function saveAddresses(Plant $plant, array $rows, array $removedIds): void
+    {
+        $existing = $plant->addresses()->get()->keyBy('id');
+        foreach ($rows as $index => $row) {
+            if (!empty($row['id'])) {
+                $address = $existing->get($row['id']);
+                if (!$address || in_array($row['id'], $removedIds)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(["addresses.$index.id" => 'Reload the plant to edit this address.']);
+                }
+                unset($row['id']);
+                $address->update($row);
+            } else {
+                $address = Address::create(['plant_id' => $plant->id, ...$row]);
+                $plant->addresses()->attach($address->id);
+            }
+        }
+        foreach ($existing->only($removedIds) as $address) {
+            $plant->addresses()->detach($address->id);
+            $address->delete();
+        }
+        $addresses = $plant->addresses()->with('addressType')->get();
+        $primary = $addresses->first(fn ($address) => strcasecmp($address->addressType?->type ?? '', 'Default') === 0)
+            ?? $addresses->first();
+        foreach ($addresses as $address) {
+            if ($address->is_primary !== ($address->id === $primary->id)) {
+                $address->update(['is_primary' => $address->id === $primary->id]);
+            }
+        }
     }
 
     public function destroy(Plant $plant)

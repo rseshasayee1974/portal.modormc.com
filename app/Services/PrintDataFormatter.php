@@ -464,13 +464,14 @@ class PrintDataFormatter
 
     public static function resolveBankDetails($plant, $entity = null): array
     {
-        if (!empty($plant?->bank_name)) {
+        $bank = $plant instanceof Plant ? $plant->bankAccounts->first() : $plant;
+        if (!empty($bank?->bank_name)) {
             return [
-                'account_name'   => $plant?->bank_account_name ?? ($plant?->name ?? ''),
-                'account_number' => $plant?->bank_account_number ?? '',
-                'bank_name'      => $plant?->bank_name ?? '',
-                'branch'         => $plant?->bank_branch ?? '',
-                'ifsc_code'      => $plant?->ifsc_code ?? '',
+                'account_name'   => $bank->bank_account_name ?? ($plant?->name ?? ''),
+                'account_number' => $bank->bank_account_number ?? '',
+                'bank_name'      => $bank->bank_name,
+                'branch'         => $bank->bank_branch ?? '',
+                'ifsc_code'      => $bank->ifsc_code ?? '',
             ];
         }
 
@@ -488,11 +489,11 @@ class PrintDataFormatter
         }
 
         return [
-            'account_name'   => $plant?->bank_account_name ?? ($plant?->name ?? ''),
-            'account_number' => $plant?->bank_account_number ?? '',
-            'bank_name'      => $plant?->bank_name ?? '',
-            'branch'         => $plant?->bank_branch ?? '',
-            'ifsc_code'      => $plant?->ifsc_code ?? '',
+            'account_name'   => $bank?->bank_account_name ?? ($plant?->name ?? ''),
+            'account_number' => $bank?->bank_account_number ?? '',
+            'bank_name'      => $bank?->bank_name ?? '',
+            'branch'         => $bank?->bank_branch ?? '',
+            'ifsc_code'      => $bank?->ifsc_code ?? '',
         ];
     }
 
