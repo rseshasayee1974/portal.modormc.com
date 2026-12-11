@@ -119,13 +119,12 @@ class UserController extends Controller
                 ? $roles->reject(fn ($role) => $role->grantsSystemAccess())->map($option)->values()
                 : $userGroups;
 
-            $createPlants = $context->assignmentPlants($user)->orderBy('name')->orderBy('code')->get(['id', 'name', 'code', 'entity_id'])->map(fn($p) => [
+            $plants = $context->assignmentPlants($user)->orderBy('name')->orderBy('code')->get(['id', 'name', 'code', 'entity_id'])->map(fn($p) => [
                 'value' => $p->id,
                 'label' => filled($p->code) ? "{$p->name} ({$p->code})" : $p->name,
                 'entity_id' => $p->entity_id
             ]);
-            $plants = $createPlants->where('value', $activePlantId)->values();
-            return $dropdownData = compact('entities', 'plants', 'createPlants', 'userGroups', 'createUserGroups');
+            return $dropdownData = compact('entities', 'plants', 'userGroups', 'createUserGroups');
         };
 
         if ($request->wantsJson() || $request->is('api/*')) {
@@ -139,7 +138,7 @@ class UserController extends Controller
                     'user' => $currentUser,
                     'entities' => $entities,
                     'plants' => $plants,
-                    'createPlants' => $createPlants,
+                    'createPlants' => $plants,
                     'userGroups' => $userGroups,
                     'createUserGroups' => $createUserGroups,
                 ]
@@ -157,7 +156,7 @@ class UserController extends Controller
             'users' => $users,
             'entities' => fn () => $dropdowns()['entities'],
             'plants' => fn () => $dropdowns()['plants'],
-            'createPlants' => fn () => $dropdowns()['createPlants'],
+            'createPlants' => fn () => $dropdowns()['plants'],
             'userGroups' => fn () => $dropdowns()['userGroups'],
             'createUserGroups' => fn () => $dropdowns()['createUserGroups'],
             'canManageMobileAccess' => UserPersonnelLinkController::canManage($user),
@@ -226,7 +225,11 @@ class UserController extends Controller
     {
         $this->authorizeModule('show');
         $this->ensureUserAccess($user, auth()->user());
-        $user->load($this->membershipRelations(app(PlantContextService::class)->plantId()));
+        $context = app(PlantContextService::class);
+        $user->load(['entityUsers' => fn ($memberships) => $memberships
+            ->where('entity_id', $context->entityId())
+            ->whereIn('plant_id', $context->assignmentPlants(auth()->user())->select('id'))
+            ->with(['entity', 'plant', 'role'])]);
         return response()->json($user);
     }
 
@@ -250,15 +253,16 @@ class UserController extends Controller
         }
 
         $context = app(PlantContextService::class);
-        $plantId = $context->plantId();
-        if ($plantId) {
-            foreach ($data['entity_users'] ?? [] as $membership) {
-                if ((int) ($membership['plant_id'] ?? 0) !== $plantId || (int) $membership['entity_id'] !== $context->entityId()) {
-                    throw \Illuminate\Validation\ValidationException::withMessages(['entity_users' => 'Select the current entity and plant.']);
-                }
+        $plantIds = $context->assignmentPlants($request->user())->pluck('id')->all();
+        foreach ($data['entity_users'] ?? [] as $index => $membership) {
+            if ((int) $membership['entity_id'] !== $context->entityId()
+                || !in_array((int) ($membership['plant_id'] ?? 0), $plantIds, true)) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    "entity_users.$index.plant_id" => 'Select an accessible plant in the current entity.',
+                ]);
             }
         }
-        $user->updateWithRelations($data, $plantId);
+        $user->updateWithRelations($data, $plantIds);
 
         if (!$user->fresh()->is_active) {
             $user->tokens()->delete();

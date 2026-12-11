@@ -245,9 +245,9 @@ class User extends Authenticatable implements MustVerifyEmail
 		});
 	}
 
-	public function updateWithRelations(array $data, ?int $plantId = null)
+	public function updateWithRelations(array $data, array $plantIds)
 	{
-		return DB::transaction(function () use ($data, $plantId) {
+		return DB::transaction(function () use ($data, $plantIds) {
 			if (isset($data['profile_photo_path'])) {
 				if ($data['profile_photo_path'] instanceof \Illuminate\Http\UploadedFile) {
 					if ($this->profile_photo_path) {
@@ -277,7 +277,7 @@ class User extends Authenticatable implements MustVerifyEmail
 					->values();
 
 				$this->entityUsers()->withTrashed()
-					->when($plantId, fn ($query) => $query->where('plant_id', $plantId))
+					->whereIn('plant_id', $plantIds)
 					->forceDelete();
 
 				foreach ($incoming as $eu) {
