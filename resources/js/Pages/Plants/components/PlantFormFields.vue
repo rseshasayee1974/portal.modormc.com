@@ -3,7 +3,7 @@ import BaseInput from '@/Components/Base/BaseInput.vue';
 import BaseInputNumber from '@/Components/Base/BaseInputNumber.vue';
 import BaseSelect from '@/Components/Base/BaseSelect.vue';
 import ToggleSwitch from 'primevue/toggleswitch';
-import { BuildingLibraryIcon, BuildingOffice2Icon, MapPinIcon, PhoneIcon, LinkIcon } from '@heroicons/vue/24/outline';
+import { BuildingLibraryIcon, BuildingOffice2Icon, MapPinIcon, PhoneIcon, LinkIcon, TrashIcon } from '@heroicons/vue/24/outline';
 import { computed, ref } from 'vue';
 import AddressDetails from '@/Components/AddressDetails.vue';
 
@@ -297,7 +297,11 @@ const upiQrPreview = computed(() => {
                         <BaseSelect v-model="address.address_type_id" :options="addressTypes" optionLabel="type"
                             optionValue="id" label="Address Type" placeholder="Select type" required
                             :error="errors?.[`addresses.${index}.address_type_id`]" />
-                        <button type="button" class="text-sm text-red-700" @click="removeAddress(index)">Remove address</button>
+                        <button type="button" title="Remove address" :aria-label="`Remove address ${index + 1}`"
+                            class="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-red-700 hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-700"
+                            @click="removeAddress(index)">
+                            <TrashIcon class="size-5" aria-hidden="true" />
+                        </button>
                     </div>
                     <AddressDetails match-case-insensitively :states="states" stateLabel="state_name" stateValue="id"
                         :errors="errors" :errorPrefix="`addresses.${index}.`" v-model:state="address.state_id"
@@ -396,7 +400,11 @@ const upiQrPreview = computed(() => {
                     <div class="col-span-full flex items-center justify-between">
                         <label class="flex items-center gap-2 text-sm"><input type="radio" name="primary_bank"
                             :checked="bank.is_primary" @change="setPrimaryBank(index)" /> Primary account</label>
-                        <button type="button" class="text-sm text-red-700" @click="removeBank(index)">Remove account</button>
+                        <button type="button" title="Remove account" :aria-label="`Remove account ${index + 1}`"
+                            class="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-red-700 hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-700"
+                            @click="removeBank(index)">
+                            <TrashIcon class="size-5" aria-hidden="true" />
+                        </button>
                     </div>
                     <BaseSelect v-model="bank.account_type" label="Account Type" :options="bankAccountTypes" optionLabel="type"
                         optionValue="id" placeholder="Select account type" showClear :error="errors?.[`bank_accounts.${index}.account_type`]" />
