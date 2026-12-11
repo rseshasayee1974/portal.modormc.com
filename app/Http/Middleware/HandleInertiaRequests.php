@@ -99,9 +99,14 @@ class HandleInertiaRequests extends Middleware
             }
         }
 
-        $plantsCount = fn () => $user && $activeEntityId
-            ? app(\App\Services\DashboardPlantAccess::class)->query($user)->where('entity_id', $activeEntityId)->count()
-            : 0;
+        $plantsCount = function () use ($systemAdmin, $user, $activeEntityId) {
+            if ($systemAdmin) {
+                return Plant::whereHas('entity')->count();
+            }
+            return $user && $activeEntityId
+                ? app(\App\Services\DashboardPlantAccess::class)->query($user)->where('entity_id', $activeEntityId)->count()
+                : 0;
+        };
 
         // Determine Tenant-Specific Role and Permissions or user - specific roles of the logged in user
         if ($user && !$systemAdmin && $activeEntityId && $assignmentPlantId !== $activePlantId) {

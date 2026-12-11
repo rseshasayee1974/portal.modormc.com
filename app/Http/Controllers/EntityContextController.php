@@ -25,7 +25,7 @@ class EntityContextController extends Controller
         $user = Auth::user();
         $isSuperAdmin = $user->isSystemAdmin();
 
-        if (!app(\App\Services\PlantContextService::class)->hasWorkspaces($user, $isSuperAdmin)) {
+        if (!$isSuperAdmin && !app(\App\Services\PlantContextService::class)->hasWorkspaces($user, false)) {
             return redirect(app(\App\Services\LoginDestination::class)->resolve(request()));
         }
 
@@ -33,7 +33,7 @@ class EntityContextController extends Controller
 
         if ($isSuperAdmin) {
             // Super Admin sees ALL plants
-            $allPlants = Plant::where('is_active', '!=', 0)->with('entity')->get();
+            $allPlants = Plant::whereHas('entity')->with('entity')->get();
             foreach ($allPlants as $p) {
                 $plants->push([
                     'id'            => $p->id,
@@ -118,7 +118,7 @@ class EntityContextController extends Controller
         $plants = $plants->unique('id')->values();
 
         // 1. Auto-redirect if user has defaults set (only if session is currently empty)
-        if (!session('active_entity_id')
+        if (!$isSuperAdmin && !session('active_entity_id')
             && ($defaultPlant = app(\App\Services\PlantContextService::class)->validDefaultPlant($user, $isSuperAdmin))) {
             session([
                 'active_entity_id' => $defaultPlant->entity_id,
@@ -129,7 +129,7 @@ class EntityContextController extends Controller
         }
 
         // 2. Auto-redirect if exactly one plant is available and active (is_active == 1)
-        if ($plants->count() === 1 && $plants->first()['is_active'] === 1) {
+        if (!$isSuperAdmin && $plants->count() === 1 && $plants->first()['is_active'] === 1) {
             $p = $plants->first();
             if (session('active_entity_id') != $p['entity_id'] || session('active_plant_id') != $p['id']) {
                 $pModel = Plant::find($p['id']);
@@ -144,6 +144,9 @@ class EntityContextController extends Controller
 
         return Inertia::render('EntitySelect/Index', [
             'plants'   => $plants,
+            'entitiesWithoutPlants' => $isSuperAdmin
+                ? Entity::doesntHave('plants')->orderBy('legal_name')->get(['id', 'legal_name'])
+                : [],
             'defaults' => [
                 'entity_id' => $user->default_entity_id,
                 'plant_id'  => $user->default_plant_id,

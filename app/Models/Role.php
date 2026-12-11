@@ -87,7 +87,17 @@ class Role extends SpatieRole
     public function isAdministrator(): bool
     {
         return $this->grantsSystemAccess()
-            || in_array($this->accessCode(), [self::ADMINISTRATOR, 'ADMIN'], true);
+            || $this->isPlantAdministrator();
+    }
+
+    public function isPlantAdministrator(): bool
+    {
+        return in_array($this->accessCode(), [self::ADMINISTRATOR, 'ADMIN'], true);
+    }
+
+    public function isSuperAdmin(): bool
+    {
+        return $this->accessCode() === self::SUPER_ADMIN;
     }
 
     private function accessCode(): string

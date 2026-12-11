@@ -719,7 +719,7 @@ const mobileMenuOpen = ref(false);
                     <!-- Drawer Footer Actions -->
                     <div
                         class="p-4 border-t border-slate-100 dark:border-gray-700 bg-slate-50 dark:bg-gray-900/30 space-y-2">
-                        <div v-if="$page.props.plants_count > 1" class="w-full">
+                        <div v-if="$page.props.has_full_access === true || $page.props.plants_count > 1" class="w-full">
                             <Link :href="route('entity-context.index')" @click="mobileMenuOpen = false"
                                 class="flex items-center justify-between w-full px-3 py-2.5 bg-white dark:bg-gray-800 rounded-xl border border-slate-200 dark:border-gray-700 text-xs font-semibold text-slate-700 dark:text-gray-300 hover:bg-slate-50 transition-colors">
                                 <div class="flex items-center gap-2">

@@ -11,7 +11,6 @@ use Illuminate\Support\Facades\Storage;
 use App\Http\Requests\StoreUserRequest;
 use App\Http\Requests\UpdateUserRequest;
 use App\Models\Role;
-use App\Models\Plant;
 use App\Services\PlantContextService;
 use App\Http\Controllers\Concerns\AuthorizesModule;
 use Illuminate\Support\Facades\URL;
@@ -39,14 +38,14 @@ class UserController extends Controller
         $memberships = $this->membershipRelations($activePlantId);
         $query = User::with($memberships)
             ->with(['personnel' => fn ($q) => $q->withoutGlobalScope('plant_id')->where('plant_id', $activePlantId)])
-            ->when($activePlantId, fn ($q) => $q->whereHas('entityUsers', function ($m) use ($activePlantId, $isSuperUser) {
-                $m->where('plant_id', $activePlantId);
+            ->whereHas('entityUsers', function ($m) use ($activePlantId, $isSuperUser) {
+                $m->whereIn('plant_id', $activePlantId ? [$activePlantId] : []);
                 if ($isSuperUser) {
                     // Deleted accounts also have soft-deleted membership rows.
                     $m->withTrashed()->where(fn ($active) => $active->whereNull('mm_entity_users.deleted_at')
                         ->orWhereNotNull('mm_users.deleted_at'));
                 }
-            }))
+            })
             ->where('id', '!=', $user->id);
 
         if ($isSuperUser) {
@@ -68,9 +67,6 @@ class UserController extends Controller
                   ->orWhere('level', '>', $userLevel);
             });
 
-            if (!$activePlantId && $activeEntityId) {
-                $query->whereHas('entityUsers', fn ($q) => $q->where('entity_id', $activeEntityId));
-            }
         }
 
         if ($request->has('search')) {
@@ -84,7 +80,7 @@ class UserController extends Controller
         $users = $query->orderBy('created_at', 'desc')->paginate(10)->withQueryString();
 
         $dropdownData = null;
-        $dropdowns = function () use ($isSuperUser, $user, $activePlantId, $activeEntityId, &$dropdownData) {
+        $dropdowns = function () use ($context, $isSuperUser, $user, $activePlantId, $activeEntityId, &$dropdownData) {
             if ($dropdownData !== null) return $dropdownData;
             // Load dropdown collections for Form
             if ($activePlantId) {
@@ -105,38 +101,31 @@ class UserController extends Controller
                 ];
             })->values();
 
-            if ($isSuperUser) {
-                $userGroups = Role::active()->get()->map(function ($group) {
-                    return [
-                        'value' => $group->id,
-                        'label' => $group->name,
-                    ];
-                })->values();
-            } else {
+            $roleQuery = Role::active();
+            if (!$isSuperUser) {
                 $spatieLevel = $user->roles->max('level');
                 $entityLevel = $user->entityUsers()->with('role')->get()->max('role.level');
                 $levels = array_filter([$spatieLevel, $entityLevel], fn($v) => !is_null($v));
                 $userLevel = empty($levels) ? 0 : max($levels);
 
-                $userGroups = Role::active()->where('level', '<', $userLevel)
-                    ->whereNotIn('code', ['SAAS_OWNER', 'PLATFORM_ADMIN', 'SUPER_ADMIN', 'ADMINISTRATOR'])
-                    ->get()
-                    ->map(function ($group) {
-                        return [
-                            'value' => $group->id,
-                            'label' => $group->name,
-                        ];
-                    })->values();
+                $roleQuery->where('level', '<', $userLevel)
+                    ->whereNotIn('code', ['SAAS_OWNER', 'PLATFORM_ADMIN', 'SUPER_ADMIN', 'ADMINISTRATOR']);
             }
 
-            $plantsQuery = Plant::where('is_active', 1)
-                ->whereKey($activePlantId ?? 0);
-            $plants = $plantsQuery->get()->map(fn($p) => [
+            $roles = $roleQuery->get();
+            $option = fn (Role $role) => ['value' => $role->id, 'label' => $role->name];
+            $userGroups = $roles->map($option);
+            $createUserGroups = $user->roles->contains(fn ($role) => $role->isSuperAdmin())
+                ? $roles->reject(fn ($role) => $role->grantsSystemAccess())->map($option)->values()
+                : $userGroups;
+
+            $createPlants = $context->assignmentPlants($user)->orderBy('name')->get(['id', 'name', 'entity_id'])->map(fn($p) => [
                 'value' => $p->id,
                 'label' => $p->name,
                 'entity_id' => $p->entity_id
             ]);
-            return $dropdownData = compact('entities', 'plants', 'userGroups');
+            $plants = $createPlants->where('value', $activePlantId)->values();
+            return $dropdownData = compact('entities', 'plants', 'createPlants', 'userGroups', 'createUserGroups');
         };
 
         if ($request->wantsJson() || $request->is('api/*')) {
@@ -150,7 +139,9 @@ class UserController extends Controller
                     'user' => $currentUser,
                     'entities' => $entities,
                     'plants' => $plants,
+                    'createPlants' => $createPlants,
                     'userGroups' => $userGroups,
+                    'createUserGroups' => $createUserGroups,
                 ]
             ]);
         }
@@ -166,7 +157,9 @@ class UserController extends Controller
             'users' => $users,
             'entities' => fn () => $dropdowns()['entities'],
             'plants' => fn () => $dropdowns()['plants'],
+            'createPlants' => fn () => $dropdowns()['createPlants'],
             'userGroups' => fn () => $dropdowns()['userGroups'],
+            'createUserGroups' => fn () => $dropdowns()['createUserGroups'],
             'canManageMobileAccess' => UserPersonnelLinkController::canManage($user),
             'filters' => $request->only('search')
         ]);

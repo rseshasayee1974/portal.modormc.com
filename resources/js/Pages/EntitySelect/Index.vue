@@ -118,7 +118,7 @@
                     :key="plant.id"
                     class="group relative flex flex-col items-center justify-center p-6 bg-transparent border border-transparent rounded-[24px] transition-all duration-300 hover:bg-slate-100/60 hover:border-slate-200/50 hover:-translate-y-1 cursor-pointer select-none"
                     :class="[
-                        plant.is_active === -1 ? 'opacity-65' : '',
+                        plant.is_active !== 1 ? 'opacity-65' : '',
                         defaults.plant_id === plant.id ? 'bg-indigo-50/40 border-indigo-100/60 shadow-[0_4px_20px_-10px_rgba(79,70,229,0.15)]' : ''
                     ]"
                     @click="selectPlant(plant)"
@@ -152,10 +152,10 @@
                     </p>
 
                     <!-- Default / Inactive / Role markers -->
-                    <span v-if="defaults.plant_id === plant.id" class="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-100 text-[8px] font-black uppercase tracking-wider text-indigo-600 scale-90">
+                    <span v-if="plant.is_active === 1 && defaults.plant_id === plant.id" class="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-100 text-[8px] font-black uppercase tracking-wider text-indigo-600 scale-90">
                         Default
                     </span>
-                    <span v-else-if="plant.is_active === -1" class="px-2 py-0.5 rounded-full bg-red-50 border border-red-100 text-[8px] font-black uppercase tracking-wider text-red-600 scale-90">
+                    <span v-else-if="plant.is_active !== 1" class="px-2 py-0.5 rounded-full bg-red-50 border border-red-100 text-[8px] font-black uppercase tracking-wider text-red-600 scale-90">
                         Inactive
                     </span>
                     <span v-else class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-100 text-[8px] font-black uppercase tracking-wider text-emerald-600 scale-90 max-w-full truncate">
@@ -169,8 +169,15 @@
                 </div>
             </div>
 
+            <section v-if="filteredEmptyEntities.length" class="mt-8">
+                <h3 class="text-sm font-semibold text-slate-700">Organizations without plants</h3>
+                <ul class="mt-2 space-y-1 text-sm text-slate-600">
+                    <li v-for="entity in filteredEmptyEntities" :key="entity.id">{{ entity.legal_name }}</li>
+                </ul>
+            </section>
+
             <!-- Empty state Facilities -->
-            <div v-if="filteredPlants.length === 0" class="max-w-md mx-auto rounded-[32px] border border-dashed border-slate-200 bg-white px-6 py-12 text-center shadow-sm">
+            <div v-if="!filteredPlants.length && !filteredEmptyEntities.length" class="max-w-md mx-auto rounded-[32px] border border-dashed border-slate-200 bg-white px-6 py-12 text-center shadow-sm">
                 <div class="mx-auto flex size-12 items-center justify-center rounded-2xl bg-slate-50 text-slate-400 mb-4">
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-5">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 21V7.5A2.25 2.25 0 0 1 6.75 5.25h10.5A2.25 2.25 0 0 1 19.5 7.5V21M9 10.5h6M9 14.25h6M9 18h6" />
@@ -279,6 +286,7 @@ interface PlantOption {
 
 const props = defineProps<{
     plants: PlantOption[];
+    entitiesWithoutPlants: { id: number; legal_name: string }[];
     defaults: {
         entity_id: number | null;
         plant_id: number | null;
@@ -287,6 +295,9 @@ const props = defineProps<{
 
 const page = usePage();
 const plantSearch = ref('');
+const filteredEmptyEntities = computed(() => props.entitiesWithoutPlants.filter(entity =>
+    entity.legal_name.toLowerCase().includes(plantSearch.value.trim().toLowerCase())
+));
 const errorMessage = ref('');
 const isLoading = ref(false);
 const switchingPlantId = ref<number | null>(null);
@@ -497,7 +508,7 @@ const openPlantDetails = (plant: PlantOption) => {
 const selectPlant = async (plant: PlantOption) => {
     if (isLoading.value) return;
 
-    if (plant.is_active === -1) {
+    if (plant.is_active !== 1) {
         alert('Access Restricted:\nThis facility is currently inactive or restricted.\n\nPlease contact administration to reactivate.');
         return;
     }

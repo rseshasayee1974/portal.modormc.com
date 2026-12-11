@@ -4,7 +4,7 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
-use Spatie\Permission\Models\Role;
+use App\Models\Role;
 use App\Models\Entity;
 
 class StoreUserRequest extends FormRequest
@@ -26,6 +26,7 @@ class StoreUserRequest extends FormRequest
     {
         /** @var \App\Models\User $user */
         $user = $this->user();
+        $isSuperAdmin = $user->roles->contains(fn ($role) => $role->isSuperAdmin());
 
         return [
             'personnel_id' => ['nullable', 'integer', Rule::exists('mm_personnels', 'id')
@@ -45,7 +46,7 @@ class StoreUserRequest extends FormRequest
             'is_otp_enabled' => 'nullable|boolean',
             
             'profile_photo_path' => 'sometimes|nullable|file|image|mimes:jpeg,png,jpg,gif,svg|max:4096',
-            'entity_users' => 'nullable|array',
+            'entity_users' => $isSuperAdmin ? 'required|array|min:1' : 'nullable|array',
             'entity_users.*.entity_id' => [
                 'required',
                 'integer',
@@ -62,14 +63,23 @@ class StoreUserRequest extends FormRequest
                     }
                 }
             ],
-            'entity_users.*.plant_id' => 'nullable|integer|exists:mm_plants,id',
+            'entity_users.*.plant_id' => ['nullable', 'integer', function ($attribute, $value, $fail) use ($user) {
+                $entityId = $this->input(str_replace('.plant_id', '.entity_id', $attribute));
+                if (!app(\App\Services\PlantContextService::class)->assignmentPlants($user)
+                    ->where('entity_id', (int) $entityId)->whereKey((int) $value)->exists()) {
+                    $fail('Select an accessible plant in the current entity.');
+                }
+            }],
             'entity_users.*.role_id' => [
                 'required',
                 'integer',
-                function ($attribute, $value, $fail) use ($user) {
+                function ($attribute, $value, $fail) use ($user, $isSuperAdmin) {
                     $assignedRole = Role::find($value);
                     if (!$assignedRole) {
                         return $fail('The selected role is invalid.');
+                    }
+                    if ($isSuperAdmin && ($assignedRole->grantsSystemAccess() || $assignedRole->status !== 'active')) {
+                        return $fail('Select an active role other than Super Admin, SaaS Owner, or Platform Admin.');
                     }
                     $isSuper = $user && $user->hasFullAccess();
                     if (!$isSuper) {

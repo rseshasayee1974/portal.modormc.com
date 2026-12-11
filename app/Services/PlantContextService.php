@@ -84,6 +84,13 @@ class PlantContextService
         return $plants;
     }
 
+    public function assignmentPlants(User $user): \Illuminate\Database\Eloquent\Builder
+    {
+        return $this->accessiblePlants($user)
+            ->where('entity_id', $this->entityId())
+            ->where('is_active', 1);
+    }
+
     /**
      * Resolve the active plant ID.
      * Session > user default > null.

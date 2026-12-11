@@ -118,7 +118,10 @@ class DashboardPlantAccessTest extends TestCase
     {
         $user = new User;
         $user->forceFill(['id' => 99, 'default_plant_id' => 1]);
-        $user->setRelation('roles', new Collection([new Role(['code' => $code, 'name' => $name, 'guard_name' => 'web'])]));
+        $role = new Role(['code' => $code, 'name' => $name, 'guard_name' => 'web']);
+        $role->setRelation('permissions', new Collection());
+        $user->setRelation('permissions', new Collection());
+        $user->setRelation('roles', new Collection([$role]));
         $this->actingAs($user);
 
         return $user;
@@ -133,6 +136,21 @@ class DashboardPlantAccessTest extends TestCase
         $this->app->instance('request', $request);
 
         return $request;
+    }
+
+    public function test_superadmin_workspace_picker_lists_entities_and_plants_without_assignments(): void
+    {
+        Schema::table('mm_entities', fn (Blueprint $table) => $table->string('legal_name')->nullable());
+        DB::table('mm_entities')->insert(['id' => 4, 'legal_name' => 'New organization']);
+        DB::table('mm_entity_users')->delete();
+        $user = $this->user(Role::SUPER_ADMIN, 'Super Admin');
+        $user->default_entity_id = 1;
+        $request = $this->request($user);
+        $page = app(\App\Http\Controllers\EntityContextController::class)->index()->toResponse($request)->getData(true);
+
+        $this->assertSame('EntitySelect/Index', $page['component']);
+        $this->assertEqualsCanonicalizing([1, 2, 3, 4, 6], array_column($page['props']['plants'], 'id'));
+        $this->assertSame([['id' => 4, 'legal_name' => 'New organization']], $page['props']['entitiesWithoutPlants']);
     }
 
     #[DataProvider('dashboardRoles')]

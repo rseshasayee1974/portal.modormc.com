@@ -12,7 +12,9 @@ const props = defineProps<{
     users: any;
     entities: Array<{ label: string; value: number }>;
     plants: Array<{ label: string; value: number }>;
+    createPlants: Array<{ label: string; value: number; entity_id: number }>;
     userGroups: Array<{ label: string; value: number }>;
+    createUserGroups: Array<{ label: string; value: number }>;
     filters: { search?: string };
     canManageMobileAccess?: boolean;
     unlinkedPersonnel?: any[];
@@ -32,7 +34,7 @@ const selectedPersonnel = ref<any>(null);
 
             <!-- Create Form -->
             <UserCreateForm :selectedPersonnel="selectedPersonnel" :unlinkedPersonnel="unlinkedPersonnel ?? []"
-                :entities="entities" :plants="plants" :userGroups="userGroups" @created="onCreated" />
+                :entities="entities" :plants="createPlants" :userGroups="createUserGroups" @created="onCreated" />
 
             <!-- <section v-if="unlinkedPersonnel?.length" class="rounded-xl border bg-white p-5 dark:bg-slate-800">
                 <h2 class="font-semibold">Personnel without login accounts</h2>

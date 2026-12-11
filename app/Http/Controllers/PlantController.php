@@ -49,7 +49,7 @@ class PlantController extends Controller
 
         $query = Plant::query()
             ->whereIn('entity_id', $allowedEntityIds)
-            ->when(!$canViewAllPlants && session('active_plant_id'), fn ($plants) => $plants->whereKey(session('active_plant_id')))
+            ->when(!$canViewAllPlants, fn ($plants) => $plants->where('entity_id', (int) session('active_entity_id')))
             ->with(['addresses.addressType', 'addresses.state', 'contacts.contactType', 'entity:id,legal_name']);
 
         if ($isSuperUser) {
